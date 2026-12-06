@@ -9,9 +9,6 @@ import (
 	"github.com/go-viper/mapstructure/v2"
 )
 
-// RedactedValue 为敏感字段在错误消息与配置快照中统一使用的脱敏占位文本。
-const RedactedValue = "[REDACTED]"
-
 // Layer 表示生效配置项所属的配置层。
 type Layer string
 
