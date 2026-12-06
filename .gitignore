@@ -1,0 +1,53 @@
+# Go 编译产物与二进制文件
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/bin/
+/build/
+/dist/
+/out/
+
+# Go 测试、覆盖率与性能分析产物
+*.test
+*.out
+*.prof
+*.pprof
+coverage.txt
+coverage.html
+
+# Go 本地工作区（go.mod 与 go.sum 应保留在版本控制中）
+go.work
+go.work.sum
+
+# 本地环境变量与敏感配置
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+
+# 日志与临时文件
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+/tmp/
+
+# IDE 与编辑器
+.idea/
+.vscode/
+*.sublime-workspace
+*.sublime-project
+
+# 操作系统生成文件
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+
+# 本地草稿目录
+.scratch/

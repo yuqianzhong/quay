@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Lint (root)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+
+      - name: Lint (examples/httpservice)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          install-mode: none
+          working-directory: examples/httpservice
+          skip-cache: true
+
+      - name: Lint (migrate/mysqltest)
+        uses: golangci/golangci-lint-action@v9
+        with:
+          install-mode: none
+          working-directory: migrate/mysqltest
+          skip-cache: true
+
+      - name: Vet
+        run: |
+          go vet ./...
+          go -C examples/httpservice vet ./...
+          go -C migrate/mysqltest vet ./...
+
+      - name: Test & Coverage
+        run: |
+          go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+          go -C examples/httpservice test -race -count=1 ./...
+          go -C migrate/mysqltest test -race -count=1 ./...
+
+      - name: Coverage Summary
+        run: |
+          total="$(go tool cover -func=coverage.out | awk '/^total:/ {print $3}')"
+          {
+            echo "## Go Test Coverage"
+            echo ""
+            echo "Total statement coverage: **${total}**"
+            echo ""
+            echo "<details>"
+            echo "<summary>Per-function coverage report</summary>"
+            echo ""
+            echo '```text'
+            go tool cover -func=coverage.out
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: ./coverage.out
+          use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          fail_ci_if_error: false

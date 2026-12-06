@@ -1,0 +1,28 @@
+http:
+  addr: "127.0.0.1:8080"
+  read-header-timeout: "5s"
+  read-timeout: "15s"
+  write-timeout: "30s"
+  idle-timeout: "60s"
+  shutdown-timeout: "15s"
+  max-header-bytes: 1048576
+  trusted-proxies: []
+  trust-real-ip-header: false
+  ignore-request-id: false
+  enable-healthz-log: false
+
+log:
+  service: "quay-example"
+  level: "info"
+  format: "json"
+  add-source: false
+  full-source: false
+  enable-color: false
+  output-paths:
+    - "stdout"
+
+database:
+  dsn: "root:quay@tcp(127.0.0.1:3306)/quay?parseTime=true"
+  max-open-conns: 10
+  max-idle-conns: 5
+  conn-max-lifetime: "5m"
