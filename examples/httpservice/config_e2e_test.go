@@ -16,21 +16,27 @@ import (
 	"github.com/yuqianzhong/quay/examples/httpservice"
 )
 
+func TestLoadExampleConfigFile(t *testing.T) {
+	if _, err := httpservice.LoadConfig("config.example.yaml", nil); err != nil {
+		t.Fatalf("LoadConfig(config.example.yaml): %v", err)
+	}
+}
+
 func TestConfigFourLayerOverridePrecedence(t *testing.T) {
 	yamlPath := filepath.Join(t.TempDir(), "config.yaml")
 	yamlContent := `
 http:
   addr: "127.0.0.1:8081"
-  enable-healthz-log: true
-  read-timeout: "20s"
+  enable_healthz_log: true
+  read_timeout: "20s"
 log:
   service: "yaml-notes"
   level: "warn"
   format: "text"
 database:
   dsn: "root:yamlpass@tcp(127.0.0.1:3306)/yaml_db?parseTime=true"
-  max-open-conns: 24
-  max-idle-conns: 8
+  max_open_conns: 24
+  max_idle_conns: 8
 `
 	if err := os.WriteFile(yamlPath, []byte(yamlContent), 0o600); err != nil {
 		t.Fatalf("write yaml config: %v", err)
@@ -43,7 +49,7 @@ database:
 
 	overrides := map[string]any{
 		"http.addr":               "127.0.0.1:19090",
-		"database.max-idle-conns": 0,
+		"database.max_idle_conns": 0,
 	}
 
 	cfg, err := httpservice.LoadConfig(yamlPath, overrides)

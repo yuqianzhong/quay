@@ -26,9 +26,9 @@ type Config struct {
 // DatabaseConfig 定义 MySQL 数据库连接与连接池配置。
 type DatabaseConfig struct {
 	DSN             string        `json:"dsn"               koanf:"dsn"               validate:"required,min=10" sensitive:"true"`
-	MaxOpenConns    int           `json:"max-open-conns"    koanf:"max-open-conns"    validate:"gte=1"`
-	MaxIdleConns    int           `json:"max-idle-conns"    koanf:"max-idle-conns"    validate:"gte=0"`
-	ConnMaxLifetime time.Duration `json:"conn-max-lifetime" koanf:"conn-max-lifetime" validate:"gte=0"`
+	MaxOpenConns    int           `json:"max_open_conns"    koanf:"max_open_conns"    validate:"gte=1"`
+	MaxIdleConns    int           `json:"max_idle_conns"    koanf:"max_idle_conns"    validate:"gte=0"`
+	ConnMaxLifetime time.Duration `json:"conn_max_lifetime" koanf:"conn_max_lifetime" validate:"gte=0"`
 }
 
 // Validate 校验 MySQL DSN 格式合法性及连接池上下限关系。
@@ -43,7 +43,7 @@ func (d *DatabaseConfig) Validate() error {
 		}
 	}
 	if d.MaxIdleConns > d.MaxOpenConns {
-		errs = append(errs, fmt.Errorf("httpservice: max-idle-conns (%d) must not exceed max-open-conns (%d)", d.MaxIdleConns, d.MaxOpenConns))
+		errs = append(errs, fmt.Errorf("httpservice: max_idle_conns (%d) must not exceed max_open_conns (%d)", d.MaxIdleConns, d.MaxOpenConns))
 	}
 	return errors.Join(errs...)
 }

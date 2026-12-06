@@ -24,10 +24,10 @@ type Options struct {
 	Service     string         `json:"service"      koanf:"service"`
 	Level       string         `json:"level"        koanf:"level"`
 	Format      string         `json:"format"       koanf:"format"`
-	AddSource   bool           `json:"add-source"   koanf:"add-source"`
-	FullSource  bool           `json:"full-source"  koanf:"full-source"`
-	EnableColor bool           `json:"enable-color" koanf:"enable-color"`
-	OutputPaths []string       `json:"output-paths" koanf:"output-paths"`
+	AddSource   bool           `json:"add_source"   koanf:"add_source"`
+	FullSource  bool           `json:"full_source"  koanf:"full_source"`
+	EnableColor bool           `json:"enable_color" koanf:"enable_color"`
+	OutputPaths []string       `json:"output_paths" koanf:"output_paths"`
 	LevelVar    *slog.LevelVar `json:"-"            koanf:"-"`
 }
 
