@@ -58,6 +58,20 @@ func TestLoadChecksTargetBeforeLoading(t *testing.T) {
 	}
 }
 
+func TestLoadChecksUnknownKeysAfterMerging(t *testing.T) {
+	var cfg struct {
+		Port int `koanf:"port"`
+	}
+	file := config.WithFile(writeYAML(t, "port:\n  naem: old\n"))
+	if err := config.Load(&cfg, file); err == nil {
+		t.Fatal("Load accepted the invalid port subtree")
+	}
+	err := config.Load(&cfg, file, config.WithOverrides(map[string]any{"port": 80}))
+	if err != nil || cfg.Port != 80 {
+		t.Fatalf("Load after replacing the port subtree: port = %d, err = %v", cfg.Port, err)
+	}
+}
+
 func TestWithEnvMapsOnlyPrefixedNestedAndSnakeCaseKeys(t *testing.T) {
 	t.Setenv("QUAYCFG_HTTP__READ_HEADER_TIMEOUT", "12s")
 	t.Setenv("QUAYCFGX_OTHER", "ignored")
