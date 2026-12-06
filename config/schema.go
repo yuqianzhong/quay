@@ -104,42 +104,28 @@ func (s *structSchema) walkStruct(t reflect.Type, keyPrefix string, node *schema
 		}
 
 		if ft.Kind() == reflect.Map {
-			mapNode := &schemaNode{
+			elemNode, err := s.buildElemNode(ft.Elem(), fieldSensitive, visiting)
+			if err != nil {
+				return err
+			}
+			node.children[segment] = &schemaNode{
 				kind:      nodeMap,
 				sensitive: fieldSensitive,
+				elemNode:  elemNode,
 			}
-			elemType := derefType(ft.Elem())
-			if elemType.Kind() == reflect.Struct && !implementsTextUnmarshaler(elemType) {
-				mapNode.elemNode = &schemaNode{
-					kind:      nodeStruct,
-					sensitive: fieldSensitive,
-					children:  make(map[string]*schemaNode),
-				}
-				if err := s.walkStruct(elemType, "", mapNode.elemNode, false, fieldSensitive, visiting); err != nil {
-					return err
-				}
-			}
-			node.children[segment] = mapNode
 			continue
 		}
 
 		if ft.Kind() == reflect.Slice || ft.Kind() == reflect.Array {
-			sliceNode := &schemaNode{
+			elemNode, err := s.buildElemNode(ft.Elem(), fieldSensitive, visiting)
+			if err != nil {
+				return err
+			}
+			node.children[segment] = &schemaNode{
 				kind:      nodeSlice,
 				sensitive: fieldSensitive,
+				elemNode:  elemNode,
 			}
-			elemType := derefType(ft.Elem())
-			if elemType.Kind() == reflect.Struct && !implementsTextUnmarshaler(elemType) {
-				sliceNode.elemNode = &schemaNode{
-					kind:      nodeStruct,
-					sensitive: fieldSensitive,
-					children:  make(map[string]*schemaNode),
-				}
-				if err := s.walkStruct(elemType, "", sliceNode.elemNode, false, fieldSensitive, visiting); err != nil {
-					return err
-				}
-			}
-			node.children[segment] = sliceNode
 			if registerEnv {
 				if err := s.registerEnvField(fullKey, ft, fieldSensitive); err != nil {
 					return err
@@ -177,6 +163,57 @@ func (s *structSchema) walkStruct(t reflect.Type, keyPrefix string, node *schema
 		}
 	}
 	return nil
+}
+
+func (s *structSchema) buildElemNode(t reflect.Type, inheritedSensitive bool, visiting map[reflect.Type]bool) (*schemaNode, error) {
+	et := derefType(t)
+	switch et.Kind() {
+	case reflect.Map:
+		if visiting[et] {
+			return nil, fmt.Errorf("config: cyclic type %s in schema", et)
+		}
+		visiting[et] = true
+		defer delete(visiting, et)
+		elemNode, err := s.buildElemNode(et.Elem(), inheritedSensitive, visiting)
+		if err != nil {
+			return nil, err
+		}
+		return &schemaNode{
+			kind:      nodeMap,
+			sensitive: inheritedSensitive,
+			elemNode:  elemNode,
+		}, nil
+	case reflect.Slice, reflect.Array:
+		if visiting[et] {
+			return nil, fmt.Errorf("config: cyclic type %s in schema", et)
+		}
+		visiting[et] = true
+		defer delete(visiting, et)
+		elemNode, err := s.buildElemNode(et.Elem(), inheritedSensitive, visiting)
+		if err != nil {
+			return nil, err
+		}
+		return &schemaNode{
+			kind:      nodeSlice,
+			sensitive: inheritedSensitive,
+			elemNode:  elemNode,
+		}, nil
+	case reflect.Struct:
+		if implementsTextUnmarshaler(et) {
+			return nil, nil
+		}
+		structNode := &schemaNode{
+			kind:      nodeStruct,
+			sensitive: inheritedSensitive,
+			children:  make(map[string]*schemaNode),
+		}
+		if err := s.walkStruct(et, "", structNode, false, inheritedSensitive, visiting); err != nil {
+			return nil, err
+		}
+		return structNode, nil
+	default:
+		return nil, nil
+	}
 }
 
 func (s *structSchema) registerEnvField(fullKey string, fieldType reflect.Type, sensitive bool) error {
@@ -267,6 +304,9 @@ func (n *schemaNode) collectRawSecrets(raw map[string]any, sensitive bool, scrub
 }
 
 func (n *schemaNode) walkNestedRawMaps(v any, keyPath string, visit func(target *schemaNode, nested map[string]any, nestedPath string)) {
+	if v == nil {
+		return
+	}
 	switch n.kind {
 	case nodeStruct:
 		if nested, ok := v.(map[string]any); ok {
@@ -276,35 +316,52 @@ func (n *schemaNode) walkNestedRawMaps(v any, keyPath string, visit func(target 
 		if n.elemNode == nil {
 			return
 		}
-		entries, ok := v.(map[string]any)
-		if !ok {
-			return
-		}
-		for mapKey, mapVal := range entries {
-			if nested, ok := mapVal.(map[string]any); ok {
+		if entries, ok := v.(map[string]any); ok {
+			for mapKey, mapVal := range entries {
 				nestedPath := ""
 				if keyPath != "" {
 					nestedPath = keyPath + keyDelim + mapKey
 				}
-				visit(n.elemNode, nested, nestedPath)
+				n.elemNode.walkNestedRawMaps(mapVal, nestedPath, visit)
 			}
+			return
+		}
+		rv := reflect.ValueOf(v)
+		if rv.Kind() != reflect.Map || rv.Type().Key().Kind() != reflect.String {
+			return
+		}
+		iter := rv.MapRange()
+		for iter.Next() {
+			nestedPath := ""
+			if keyPath != "" {
+				nestedPath = keyPath + keyDelim + iter.Key().String()
+			}
+			n.elemNode.walkNestedRawMaps(iter.Value().Interface(), nestedPath, visit)
 		}
 	case nodeSlice:
 		if n.elemNode == nil {
 			return
 		}
-		items, ok := v.([]any)
-		if !ok {
-			return
-		}
-		for idx, item := range items {
-			if nested, ok := item.(map[string]any); ok {
+		if items, ok := v.([]any); ok {
+			for idx, item := range items {
 				nestedPath := ""
 				if keyPath != "" {
 					nestedPath = fmt.Sprintf("%s[%d]", keyPath, idx)
 				}
-				visit(n.elemNode, nested, nestedPath)
+				n.elemNode.walkNestedRawMaps(item, nestedPath, visit)
 			}
+			return
+		}
+		rv := reflect.ValueOf(v)
+		if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+			return
+		}
+		for idx := range rv.Len() {
+			nestedPath := ""
+			if keyPath != "" {
+				nestedPath = fmt.Sprintf("%s[%d]", keyPath, idx)
+			}
+			n.elemNode.walkNestedRawMaps(rv.Index(idx).Interface(), nestedPath, visit)
 		}
 	}
 }
@@ -324,98 +381,105 @@ func parseSensitiveTag(field reflect.StructField) bool {
 	return strings.EqualFold(strings.TrimSpace(field.Tag.Get("sensitive")), "true")
 }
 
-func (s *structSchema) normalizeFieldPath(fieldPath string) string {
-	if s == nil || s.root == nil || fieldPath == "" {
-		return fieldPath
-	}
-	segments := splitNamespaceSegments(fieldPath)
-	cur := s.root
-	out := make([]string, 0, len(segments))
-
-	for i := 0; i < len(segments); i++ {
-		seg := segments[i]
-		if cur == nil {
-			out = append(out, seg)
-			continue
-		}
-		name, idx, hasIdx := splitSegmentIndex(seg)
-		child, ok := cur.children[name]
-		if !ok {
-			out = append(out, seg)
-			cur = nil
-			continue
-		}
-		switch child.kind {
-		case nodeMap:
-			if hasIdx {
-				out = append(out, name, idx)
-				cur = child.elemNode
-			} else {
-				out = append(out, name)
-				if i+1 < len(segments) {
-					i++
-					out = append(out, segments[i])
-					cur = child.elemNode
-				} else {
-					cur = nil
-				}
-			}
-		case nodeSlice:
-			if hasIdx {
-				out = append(out, name+"["+idx+"]")
-				cur = child.elemNode
-			} else {
-				out = append(out, name)
-				cur = child.elemNode
-			}
-		case nodeStruct:
-			out = append(out, name)
-			cur = child
-		default:
-			out = append(out, seg)
-			cur = nil
-		}
-	}
-	return strings.Join(out, keyDelim)
+func (s *structSchema) isSensitivePath(fieldPath string) bool {
+	_, sensitive := s.resolveFieldPath(fieldPath)
+	return sensitive
 }
 
-func (s *structSchema) isSensitivePath(fieldPath string) bool {
+func (s *structSchema) resolveFieldPath(fieldPath string) (string, bool) {
 	if s == nil || s.root == nil || fieldPath == "" {
-		return false
+		return fieldPath, false
 	}
 	segments := splitNamespaceSegments(fieldPath)
 	cur := s.root
+	sensitive := cur.sensitive
+	out := make([]string, 0, len(segments))
 
-	for i := 0; i < len(segments); i++ {
+	for _, seg := range segments {
 		if cur == nil {
-			return false
+			out = append(out, seg)
+			continue
 		}
 		if cur.sensitive {
-			return true
+			sensitive = true
 		}
-		name, _, hasIdx := splitSegmentIndex(segments[i])
-		child, ok := cur.children[name]
-		if !ok {
-			return false
-		}
-		if child.sensitive {
-			return true
-		}
-		switch child.kind {
-		case nodeStruct:
-			cur = child
-		case nodeMap:
-			if !hasIdx && i+1 < len(segments) {
-				i++
+
+		base, indices := splitSegmentIndices(seg)
+		if base != "" {
+			for cur != nil && cur.kind == nodeSlice {
+				if cur.sensitive {
+					sensitive = true
+				}
+				cur = cur.elemNode
 			}
-			cur = child.elemNode
-		case nodeSlice:
-			cur = child.elemNode
-		default:
-			return child.sensitive
+			if cur == nil {
+				out = append(out, seg)
+				continue
+			}
+			if cur.sensitive {
+				sensitive = true
+			}
+			switch cur.kind {
+			case nodeStruct:
+				child, ok := cur.children[base]
+				if !ok {
+					out = append(out, seg)
+					cur = nil
+					continue
+				}
+				if child.sensitive {
+					sensitive = true
+				}
+				out = append(out, base)
+				cur = child
+			case nodeMap:
+				out = append(out, base)
+				cur = cur.elemNode
+				if cur != nil && cur.sensitive {
+					sensitive = true
+				}
+			default:
+				out = append(out, seg)
+				cur = nil
+				continue
+			}
+		}
+
+		for _, idx := range indices {
+			if cur == nil {
+				appendBracketSegment(&out, idx)
+				continue
+			}
+			if cur.sensitive {
+				sensitive = true
+			}
+			switch cur.kind {
+			case nodeMap:
+				out = append(out, idx)
+				cur = cur.elemNode
+			case nodeSlice:
+				appendBracketSegment(&out, idx)
+				cur = cur.elemNode
+			default:
+				appendBracketSegment(&out, idx)
+				cur = nil
+			}
+			if cur != nil && cur.sensitive {
+				sensitive = true
+			}
 		}
 	}
-	return cur != nil && cur.sensitive
+
+	return strings.Join(out, keyDelim), sensitive
+}
+
+func appendBracketSegment(out *[]string, idx string) {
+	bracket := "[" + idx + "]"
+	if len(*out) == 0 {
+		*out = append(*out, bracket)
+		return
+	}
+	(*out)[len(*out)-1] += bracket
 }
 
 func derefType(t reflect.Type) reflect.Type {

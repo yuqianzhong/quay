@@ -141,6 +141,9 @@ func NewServer(opts *ServerOptions, handler http.Handler, serverOpts ...ServerOp
 	}
 
 	wrapped := chainMiddlewares(mws, mountHealthz(handler))
+	if routes, ok := handler.(chi.Routes); ok {
+		wrapped = withChiRouteContext(routes, wrapped)
+	}
 
 	httpSrv := &http.Server{
 		Addr:              resolved.Addr,
@@ -242,22 +245,28 @@ func (s *Server) setAddr(addr string) {
 	s.mu.Unlock()
 }
 
+func withChiRouteContext(routes chi.Routes, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if chi.RouteContext(r.Context()) == nil {
+			rctx := chi.NewRouteContext()
+			rctx.Routes = routes
+			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func mountHealthz(next http.Handler) http.Handler {
 	healthz := HealthzHandler()
-	routes, _ := next.(chi.Routes)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL != nil && r.URL.Path == HealthzPath {
+			r.Pattern = HealthzPath
 			if rctx := chi.RouteContext(r.Context()); rctx != nil {
 				rctx.RoutePatterns = append(rctx.RoutePatterns, HealthzPath)
 			}
 			healthz.ServeHTTP(w, r)
 			return
-		}
-		if routes != nil {
-			if rctx := chi.RouteContext(r.Context()); rctx != nil && rctx.Routes == nil {
-				rctx.Routes = routes
-			}
 		}
 		next.ServeHTTP(w, r)
 	})

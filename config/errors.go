@@ -340,8 +340,7 @@ func wrapDecodeError(err error, lctx *loadContext) error {
 			rawFieldPath = extractMapstructureField(msg)
 		}
 
-		fieldPath := lctx.schema.normalizeFieldPath(rawFieldPath)
-		sensitive := lctx.schema.isSensitivePath(fieldPath)
+		fieldPath, sensitive := lctx.schema.resolveFieldPath(rawFieldPath)
 		if sensitive {
 			msg = formatRedactedDecodeMessage(leaf)
 			cause = nil

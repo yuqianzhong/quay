@@ -217,7 +217,7 @@ func TestRecovererMiddleware(t *testing.T) {
 		}
 	})
 
-	t.Run("PanicAfterHeaderWrittenLogsErrorWithStackWithoutCorruptingStream", func(t *testing.T) {
+	t.Run("PanicAfterHeaderWrittenLogsErrorWithStackAndAbortsStream", func(t *testing.T) {
 		t.Parallel()
 
 		mem, logger := newMemoryLogHandler()
@@ -227,6 +227,9 @@ func TestRecovererMiddleware(t *testing.T) {
 			w.Header().Set("Content-Type", "text/plain")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("partial-stream"))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
 			panic("boom-mid-stream")
 		})
 
@@ -235,13 +238,16 @@ func TestRecovererMiddleware(t *testing.T) {
 
 		resp, err := srv.Client().Get(srv.URL + "/partial")
 		if err != nil {
-			t.Fatalf("GET /partial failed: %v", err)
+			t.Fatalf("GET /partial failed before reading body: %v", err)
 		}
-		body, _ := io.ReadAll(resp.Body)
+		body, readErr := io.ReadAll(resp.Body)
 		resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK || string(body) != "partial-stream" {
 			t.Fatalf("got status=%d body=%q, want 200/partial-stream", resp.StatusCode, string(body))
+		}
+		if readErr == nil {
+			t.Fatal("reading truncated stream returned nil error, want aborted stream error")
 		}
 		entries := mem.Entries()
 		if len(entries) != 1 || entries[0].Level != slog.LevelError {
@@ -252,6 +258,30 @@ func TestRecovererMiddleware(t *testing.T) {
 		}
 		if cause, _ := entries[0].Attrs["err.cause"].(string); !strings.Contains(cause, "boom-mid-stream") {
 			t.Fatalf("late panic log err.cause = %q, want boom-mid-stream", cause)
+		}
+
+		directMem, directLogger := newMemoryLogHandler()
+		h := httpx.Recoverer(httpx.WithRecovererLogger(directLogger))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("chunk"))
+			panic("boom-direct-abort")
+		}))
+
+		var recovered any
+		func() {
+			defer func() {
+				recovered = recover()
+			}()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/partial", nil)
+			h.ServeHTTP(rec, req)
+		}()
+
+		if recovered != http.ErrAbortHandler {
+			t.Fatalf("recovered = %v, want http.ErrAbortHandler", recovered)
+		}
+		if len(directMem.Entries()) != 1 || directMem.Entries()[0].Level != slog.LevelError {
+			t.Fatalf("direct panic entries = %+v, want 1 Error log", directMem.Entries())
 		}
 	})
 

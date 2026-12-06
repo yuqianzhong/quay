@@ -2510,3 +2510,149 @@ func TestLoad_CustomValidateRecursesNestedContainers(t *testing.T) {
 		}
 	}
 }
+
+type echoingSecretToken string
+
+func (s *echoingSecretToken) UnmarshalText(text []byte) error {
+	val := string(text)
+	if !strings.HasPrefix(val, "ok:") {
+		return fmt.Errorf("malformed token %q", val)
+	}
+	*s = echoingSecretToken(val)
+	return nil
+}
+
+func TestLoad_NestedContainersDecodeErrorRedactsSensitiveFields(t *testing.T) {
+	type credential struct {
+		Name   string             `koanf:"name"`
+		Secret echoingSecretToken `koanf:"secret" sensitive:"true"`
+	}
+	type cfgType struct {
+		ByEnv  map[string][]credential          `koanf:"by-env"`
+		Matrix [][]credential                   `koanf:"matrix"`
+		Groups map[string]map[string]credential `koanf:"groups"`
+		Stages []map[string]credential          `koanf:"stages"`
+	}
+
+	cases := []struct {
+		name      string
+		yaml      string
+		secret    string
+		wantField string
+	}{
+		{
+			name:      "map of slice of struct",
+			yaml:      "by-env:\n  prod:\n    - name: primary\n      secret: bad-by-env-secret-111\n",
+			secret:    "bad-by-env-secret-111",
+			wantField: "by-env.prod[0].secret",
+		},
+		{
+			name:      "slice of slice of struct",
+			yaml:      "matrix:\n  - - name: cell\n      secret: bad-matrix-secret-222\n",
+			secret:    "bad-matrix-secret-222",
+			wantField: "matrix[0][0].secret",
+		},
+		{
+			name:      "map of map of struct",
+			yaml:      "groups:\n  us:\n    edge:\n      name: edge\n      secret: bad-groups-secret-333\n",
+			secret:    "bad-groups-secret-333",
+			wantField: "groups.us.edge.secret",
+		},
+		{
+			name:      "slice of map of struct",
+			yaml:      "stages:\n  - primary:\n      name: stage0\n      secret: bad-stages-secret-444\n",
+			secret:    "bad-stages-secret-444",
+			wantField: "stages[0].primary.secret",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run("YAML decode redacts "+tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			yamlPath := filepath.Join(dir, "nested.yaml")
+			if err := os.WriteFile(yamlPath, []byte(tc.yaml), 0o600); err != nil {
+				t.Fatalf("write yaml: %v", err)
+			}
+
+			var cfg cfgType
+			err := config.Load(&cfg, config.WithFile(yamlPath))
+			if err == nil {
+				t.Fatal("expected decode error, got nil")
+			}
+			cfgErr, ok := errors.AsType[*config.Error](err)
+			if !ok || cfgErr.Stage != config.StageDecode {
+				t.Fatalf("expected StageDecode *config.Error, got %v", err)
+			}
+			if strings.Contains(err.Error(), tc.secret) {
+				t.Fatalf("decode error leaked secret %q: %s", tc.secret, err.Error())
+			}
+			if len(cfgErr.Errors) != 1 {
+				t.Fatalf("got %d FieldErrors, want 1: %+v", len(cfgErr.Errors), cfgErr.Errors)
+			}
+			fe := cfgErr.Errors[0]
+			if fe.Field != tc.wantField || !fe.Sensitive || !strings.Contains(fe.Message, config.RedactedValue) {
+				t.Fatalf("FieldError = %+v, want field=%q sensitive=true redacted message", fe, tc.wantField)
+			}
+		})
+	}
+
+	t.Run("non-sensitive error scrubs sibling sensitive raw value inside nested collection", func(t *testing.T) {
+		type siblingCred struct {
+			Secret string             `koanf:"secret" sensitive:"true"`
+			Note   echoingSecretToken `koanf:"note"`
+		}
+		type siblingCfg struct {
+			ByEnv map[string][]siblingCred `koanf:"by-env"`
+		}
+
+		const leakedSecret = "nested-sibling-secret-999"
+		var cfg siblingCfg
+		err := config.Load(&cfg, config.WithOverrides(map[string]any{
+			"by-env": map[string]any{
+				"prod": []map[string]any{
+					{
+						"secret": leakedSecret,
+						"note":   leakedSecret,
+					},
+				},
+			},
+		}))
+		if err == nil {
+			t.Fatal("expected decode error, got nil")
+		}
+		if strings.Contains(err.Error(), leakedSecret) {
+			t.Fatalf("decode error leaked raw sensitive value from nested collection: %s", err.Error())
+		}
+		if !strings.Contains(err.Error(), config.RedactedValue) {
+			t.Fatalf("expected %s in scrubbed error, got: %s", config.RedactedValue, err.Error())
+		}
+	})
+
+	t.Run("tag validation marks sensitive field inside nested collection", func(t *testing.T) {
+		type validatedCred struct {
+			Secret string `koanf:"secret" sensitive:"true" validate:"min=20"`
+		}
+		type validatedCfg struct {
+			ByEnv map[string][]validatedCred `koanf:"by-env" validate:"dive,dive"`
+		}
+
+		var cfg validatedCfg
+		err := config.Load(&cfg, config.WithOverrides(map[string]any{
+			"by-env": map[string]any{
+				"prod": []any{
+					map[string]any{"secret": "short-secret"},
+				},
+			},
+		}))
+		if err == nil {
+			t.Fatal("expected tag validation error, got nil")
+		}
+		fe, ok := errors.AsType[*config.FieldError](err)
+		if !ok {
+			t.Fatalf("expected *config.FieldError, got %v", err)
+		}
+		if fe.Field != "by-env.prod[0].secret" || !fe.Sensitive {
+			t.Fatalf("FieldError = %+v, want field=by-env.prod[0].secret sensitive=true", fe)
+		}
+	})
+}

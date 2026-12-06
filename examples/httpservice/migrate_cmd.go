@@ -52,14 +52,27 @@ func RunMigrateCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 		return err
 	}
 
+	var dsnSet bool
+	fsFlags.Visit(func(f *flag.Flag) {
+		if f.Name == "dsn" {
+			dsnSet = true
+		}
+	})
+
 	overrides := make(map[string]any)
-	if strings.TrimSpace(*dsnOverride) != "" {
+	if dsnSet {
+		if strings.TrimSpace(*dsnOverride) == "" {
+			return errors.New("migrate: -dsn must not be empty")
+		}
 		overrides["database.dsn"] = *dsnOverride
 	}
 
 	cfg, err := LoadConfig(*configPath, overrides)
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(cfg.Database.DSN) == "" {
+		return errors.New("migrate: database dsn must not be empty")
 	}
 
 	migFS := migrations.FS()

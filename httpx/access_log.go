@@ -64,11 +64,11 @@ func AccessLog(opts ...AccessLogOption) func(http.Handler) http.Handler {
 
 			rctx := chi.RouteContext(r.Context())
 			if rctx == nil {
-				rctx = chi.NewRouteContext()
 				if routes, ok := next.(chi.Routes); ok {
+					rctx = chi.NewRouteContext()
 					rctx.Routes = routes
+					r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 				}
-				r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 			}
 
 			next.ServeHTTP(w, r)
@@ -86,7 +86,10 @@ func AccessLog(opts ...AccessLogOption) func(http.Handler) http.Handler {
 				status = http.StatusOK
 			}
 
-			route := rctx.RoutePattern()
+			route := ""
+			if rctx != nil {
+				route = rctx.RoutePattern()
+			}
 			if route == "" {
 				route = r.Pattern
 			}

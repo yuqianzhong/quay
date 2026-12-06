@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/yuqianzhong/quay/httpx"
 )
@@ -221,6 +222,65 @@ func TestAccessLogMiddleware(t *testing.T) {
 		entries := mem.Entries()
 		if len(entries) != 1 || entries[0].Attrs["bytes"] != int64(len("chunk1")) {
 			t.Fatalf("stream access log = %+v, want 1 entry with bytes=6", entries)
+		}
+	})
+
+	t.Run("DoesNotInjectNilRoutesContextWhenWrappingPlainHandlerAroundChi", func(t *testing.T) {
+		t.Parallel()
+
+		mem, logger := newMemoryLogHandler()
+		r := chi.NewRouter()
+		r.Use(middleware.GetHead)
+		r.Get("/items/{id}", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
+		})
+
+		plainWrapper := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.ServeHTTP(w, req)
+		})
+		wrapped := httpx.AccessLog(httpx.WithAccessLogLogger(logger))(plainWrapper)
+
+		srv := httptest.NewServer(wrapped)
+		defer srv.Close()
+
+		resp, err := srv.Client().Head(srv.URL + "/items/42")
+		if err != nil {
+			t.Fatalf("HEAD /items/42 failed: %v", err)
+		}
+		resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("HEAD /items/42 status = %d, want 200", resp.StatusCode)
+		}
+		entries := mem.Entries()
+		if len(entries) != 1 || entries[0].Attrs["status"] != int64(http.StatusOK) {
+			t.Fatalf("access log entries = %+v, want 1 entry with status 200", entries)
+		}
+	})
+
+	t.Run("FallsBackToRequestPatternForStdlibServeMux", func(t *testing.T) {
+		t.Parallel()
+
+		mem, logger := newMemoryLogHandler()
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /widgets/{id}", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+
+		wrapped := httpx.AccessLog(httpx.WithAccessLogLogger(logger))(mux)
+		srv := httptest.NewServer(wrapped)
+		defer srv.Close()
+
+		resp, err := srv.Client().Get(srv.URL + "/widgets/9")
+		if err != nil {
+			t.Fatalf("GET /widgets/9 failed: %v", err)
+		}
+		resp.Body.Close()
+
+		entries := mem.Entries()
+		if len(entries) != 1 || entries[0].Attrs["route"] != "GET /widgets/{id}" {
+			t.Fatalf("access log entries = %+v, want route %q", entries, "GET /widgets/{id}")
 		}
 	})
 }

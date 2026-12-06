@@ -92,7 +92,7 @@ func resolveValidatorFieldPath(rootType reflect.Type, structNamespace string) st
 	parts := make([]string, 0, len(segments))
 
 	for _, rawSeg := range segments {
-		fieldName, indexVal, hasIndex := splitSegmentIndex(rawSeg)
+		fieldName, indices := splitSegmentIndices(rawSeg)
 		if curType == nil || curType.Kind() != reflect.Struct {
 			parts = append(parts, rawSeg)
 			curType = nil
@@ -121,23 +121,23 @@ func resolveValidatorFieldPath(rootType reflect.Type, structNamespace string) st
 				seg = field.Name
 			}
 
-			if isLast && hasIndex {
-				switch ft.Kind() {
-				case reflect.Map:
-					parts = append(parts, seg, indexVal)
-					curType = derefType(ft.Elem())
-				case reflect.Slice, reflect.Array:
-					parts = append(parts, seg+"["+indexVal+"]")
-					curType = derefType(ft.Elem())
-				default:
-					parts = append(parts, seg+"["+indexVal+"]")
-					curType = ft
-				}
-				continue
-			}
-
 			parts = append(parts, seg)
 			curType = ft
+
+			if isLast {
+				for _, indexVal := range indices {
+					switch curType.Kind() {
+					case reflect.Map:
+						parts = append(parts, indexVal)
+						curType = derefType(curType.Elem())
+					case reflect.Slice, reflect.Array:
+						appendBracketSegment(&parts, indexVal)
+						curType = derefType(curType.Elem())
+					default:
+						appendBracketSegment(&parts, indexVal)
+					}
+				}
+			}
 		}
 	}
 
@@ -169,12 +169,25 @@ func splitNamespaceSegments(ns string) []string {
 	return segments
 }
 
-func splitSegmentIndex(seg string) (name string, index string, hasIndex bool) {
+func splitSegmentIndices(seg string) (name string, indices []string) {
 	open := strings.IndexByte(seg, '[')
-	if open < 0 || !strings.HasSuffix(seg, "]") {
-		return seg, "", false
+	if open < 0 {
+		return seg, nil
 	}
-	return seg[:open], seg[open+1 : len(seg)-1], true
+	name = seg[:open]
+	rest := seg[open:]
+	for len(rest) > 0 {
+		if rest[0] != '[' {
+			return seg, nil
+		}
+		closeIdx := strings.IndexByte(rest, ']')
+		if closeIdx < 0 {
+			return seg, nil
+		}
+		indices = append(indices, rest[1:closeIdx])
+		rest = rest[closeIdx+1:]
+	}
+	return name, indices
 }
 
 func findStructFieldChain(t reflect.Type, name string) ([]reflect.StructField, bool) {

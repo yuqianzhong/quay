@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/yuqianzhong/quay/errs"
 	"github.com/yuqianzhong/quay/httpx"
@@ -177,6 +178,59 @@ func TestDefaultMiddlewareChainOrder(t *testing.T) {
 			entries[1].Attrs["request_id"] != "req-srv-001" ||
 			entries[1].Attrs["client_ip"] != "198.51.100.12" {
 			t.Fatalf("access log = %+v", entries[1])
+		}
+	})
+
+	t.Run("ServerSupportsChiGetHeadDirectlyAndWhenWrappedByPlainHandler", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name      string
+			wrap      bool
+			wantRoute string
+		}{
+			{name: "DirectChiRouter", wrap: false, wantRoute: "/docs/{id}"},
+			{name: "PlainHandlerWrappingChi", wrap: true, wantRoute: ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				mem, logger := newMemoryLogHandler()
+				r := chi.NewRouter()
+				r.Use(middleware.GetHead)
+				r.Get("/docs/{id}", func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte("doc"))
+				})
+
+				var h http.Handler = r
+				if tc.wrap {
+					h = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+						r.ServeHTTP(w, req)
+					})
+				}
+
+				srv, err := httpx.NewServer(httpx.NewServerOptions(), h, httpx.WithServerLogger(logger))
+				if err != nil {
+					t.Fatalf("NewServer failed: %v", err)
+				}
+				ts := httptest.NewServer(srv.Handler())
+				defer ts.Close()
+
+				resp, err := ts.Client().Head(ts.URL + "/docs/12")
+				if err != nil {
+					t.Fatalf("HEAD /docs/12 failed: %v", err)
+				}
+				resp.Body.Close()
+
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("HEAD /docs/12 status = %d, want 200", resp.StatusCode)
+				}
+				entries := mem.Entries()
+				if len(entries) != 1 || entries[0].Attrs["status"] != int64(http.StatusOK) || entries[0].Attrs["route"] != tc.wantRoute {
+					t.Fatalf("access log = %+v, want status=200 route=%q", entries, tc.wantRoute)
+				}
+			})
 		}
 	})
 

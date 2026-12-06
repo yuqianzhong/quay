@@ -46,6 +46,32 @@ func TestRunMigrateCommandArgumentValidation(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("explicit empty or whitespace -dsn stops instead of falling back to env", func(t *testing.T) {
+		t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", "root:quay@tcp(127.0.0.1:3306)/quay?parseTime=true")
+		for _, flagVal := range []string{"", "   "} {
+			var stdout, stderr bytes.Buffer
+			err := httpservice.RunMigrateCommand(ctx, []string{"-dsn", flagVal, "status"}, &stdout, &stderr)
+			if err == nil {
+				t.Fatalf("expected error for explicit -dsn %q, got nil", flagVal)
+			}
+			if !strings.Contains(err.Error(), "-dsn") {
+				t.Fatalf("expected -dsn error, got: %v", err)
+			}
+		}
+	})
+
+	t.Run("whitespace-only DSN from env is rejected before opening connection", func(t *testing.T) {
+		t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", "          ")
+		var stdout, stderr bytes.Buffer
+		err := httpservice.RunMigrateCommand(ctx, []string{"status"}, &stdout, &stderr)
+		if err == nil {
+			t.Fatal("expected error for whitespace-only env DSN, got nil")
+		}
+		if !strings.Contains(err.Error(), "dsn") {
+			t.Fatalf("expected dsn error, got: %v", err)
+		}
+	})
 }
 
 func openIsolatedMySQLSchema(t *testing.T) (dsn string, db *sql.DB) {

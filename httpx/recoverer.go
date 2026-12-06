@@ -40,7 +40,7 @@ func WithRecovererLogger(logger *slog.Logger) RecovererOption {
 
 // Recoverer 返回 panic 恢复中间件。
 // 未写出响应头时记录含堆栈的 Error 日志并通过统一错误响应返回安全错误 JSON（默认映射为 500）；
-// 响应头已写出时仅记录含堆栈的 Error 日志且不破坏已有响应流；
+// 响应头已写出时记录含堆栈的 Error 日志并抛出 http.ErrAbortHandler 中断当前连接或流；
 // 遇到 http.ErrAbortHandler 时按 net/http 约定直接重新 panic 放行。
 func Recoverer(opts ...RecovererOption) func(http.Handler) http.Handler {
 	var cfg recovererConfig
@@ -78,7 +78,7 @@ func Recoverer(opts ...RecovererOption) func(http.Handler) http.Handler {
 						"http panic after response header written",
 						requestLogAttrs(r, rw.StatusCode(), bizErr)...,
 					)
-					return
+					panic(http.ErrAbortHandler)
 				}
 
 				status := eh.StatusCode(bizErr.Kind())
