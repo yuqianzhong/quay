@@ -142,11 +142,15 @@ func TestServerOptionsDefaultsAndValidation(t *testing.T) {
 	})
 }
 
-func TestServerOptionsConfigLoadIntegration(t *testing.T) {
-	type appConfig struct {
-		HTTP httpx.ServerOptions `json:"http" koanf:"http"`
-	}
+type appConfig struct {
+	HTTP httpx.ServerOptions `json:"http" koanf:"http"`
+}
 
+func (c *appConfig) Validate() error {
+	return c.HTTP.Validate()
+}
+
+func TestServerOptionsConfigLoadIntegration(t *testing.T) {
 	dir := t.TempDir()
 	yamlPath := filepath.Join(dir, "config.yaml")
 	yamlContent := `http:
@@ -167,8 +171,8 @@ func TestServerOptionsConfigLoadIntegration(t *testing.T) {
 		t.Fatalf("write yaml failed: %v", err)
 	}
 
-	t.Setenv("QUAY_TEST_HTTP_SHUTDOWN_TIMEOUT", "12s")
-	t.Setenv("QUAY_TEST_HTTP_TRUSTED_PROXIES", "10.0.0.0/8,192.168.0.0/16")
+	t.Setenv("QUAY_TEST_HTTP__SHUTDOWN_TIMEOUT", "12s")
+	t.Setenv("QUAY_TEST_HTTP__TRUSTED_PROXIES", "10.0.0.0/8,192.168.0.0/16")
 
 	cfg := appConfig{
 		HTTP: *httpx.NewServerOptions(),
@@ -176,7 +180,7 @@ func TestServerOptionsConfigLoadIntegration(t *testing.T) {
 	if err := config.Load(
 		&cfg,
 		config.WithFile(yamlPath),
-		config.WithEnvPrefix("QUAY_TEST"),
+		config.WithEnv("QUAY_TEST"),
 		config.WithOverrides(map[string]any{
 			"http.write_timeout": "25s",
 		}),

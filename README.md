@@ -27,7 +27,7 @@ Quay 提供 **结构化日志（`log`）**、**业务错误（`errs`）**、**HT
 - **有序靠岸（`httpx`）**：外部 HTTP 请求在渡口泊位统一接入——校验或生成 `request_id`、按**可信代理**解析客户端真实地址、记录结构化访问日志、兜底 panic，并在停泊关闭时完成优雅关停。
 - **统一货单（`errs`）**：业务领域只需声明协议无关的**错误模板**与**业务错误**，在渡口边界由传输层映射为标准 HTTP 状态码与安全错误响应，不把内部实现细节泄露到岸外。
 - **贯通航迹（`log`）**：基于标准库 `log/slog`，通过请求上下文将 `request_id`、`client_ip` 等**规范上下文字段**自动透传到每一条业务日志顶层。
-- **分级装卸（`config`）**：配置按「默认值 → YAML → 环境变量 → 显式覆盖」四层**配置层**清晰合并，并严守**敏感字段**脱敏边界，防止密钥泄露到报错与启动快照中。
+- **分级装卸（`config`）**：从结构体默认值开始，按调用方指定的顺序合并各**配置层**。用 `config.Secret` 声明的字段在日志和 JSON 中自动脱敏。
 - **独立航道（`migrate`）**：SQL schema 变更作为显式交付任务独立执行，与 HTTP 服务启动解耦，主库本身不携带任何具体数据库驱动依赖。
 
 你可以只停靠其中一座泊位（单独引入某个包），也可以把整套设施自然拼接，让业务代码始终专注在自己的航程上。
@@ -37,7 +37,7 @@ Quay 提供 **结构化日志（`log`）**、**业务错误（`errs`）**、**HT
 - **按需组合，零框架锁定**：按职责拆分为五个顶层包；`log` 与 `errs` 零第三方依赖，可独立用于任意 Go 项目。
 - **拥抱标准库与原生生态**：基于 `log/slog`、`net/http`、原生 `chi.Router`、Koanf v2 与 Goose v3；不封装私有路由 DSL，不对成功响应强套统一信封（详见 [ADR 0002](docs/adr/0002-error-only-envelope-and-native-chi.md)）。
 - **协议无关的错误语义**：`errs` 定义 10 个内置**错误类别**（Error Kind）与稳定**业务数字码**，由 `httpx` 映射为默认 HTTP 状态码并支持按需覆写（详见 [ADR 0001](docs/adr/0001-protocol-agnostic-error-kind.md)）。
-- **Schema 驱动的配置映射与脱敏**：从目标结构体 `koanf` 标签正向推导环境变量名，启动期拦截未知键与带前缀的拼写错误环境变量，并自动脱敏 `sensitive:"true"` 字段（详见 [ADR 0003](docs/adr/0003-schema-driven-env-mapping.md)）。
+- **Koanf 原生配置层**支持 YAML、环境变量、显式覆盖和自定义 Provider。环境变量以 `__` 分层并保留键名中的 `_`，启动时拒绝未知键。见 [ADR 0004](docs/adr/0004-native-koanf-env-and-snake-case.md)。
 - **生产安全默认值**：`httpx.Server` 内置读写与优雅关停超时、1MiB 请求头/请求体上限、默认屏蔽 `/healthz` 访问日志噪音，且不隐式接管进程信号。
 
 ## 模块一览
@@ -47,7 +47,7 @@ Quay 提供 **结构化日志（`log`）**、**业务错误（`errs`）**、**HT
 | [`log`](log/doc.go) | 结构化日志 | `json` / `text` / `console` 三种**输出格式**、动态 `LevelVar`、**上下文属性**与**规范上下文字段**自动注入 | 零外部依赖 |
 | [`errs`](errs/doc.go) | 业务错误 | 不可变**错误模板**、10 种协议无关**错误类别**、`errors.Is`/`As` 互操作、显式堆栈采集、`slog.LogValuer` | 零外部依赖 |
 | [`httpx`](httpx/doc.go) | HTTP 服务端 | 原生 `chi.Router` 适配、标准中间件链、`ErrorHandler`、`DecodeJSON`/`WriteJSON`、`/healthz` 与优雅关停 | `chi/v5` |
-| [`config`](config/doc.go) | 分层配置 | 四层**配置层**合并、Schema 正向环境变量映射、结构体标签与递归自定义校验、**敏感字段**脱敏快照 | `koanf/v2`、`validator/v10`、`mapstructure/v2` |
+| [`config`](config/doc.go) | 分层配置 | 按序合并**配置层**、拦截未知键、顶层 `Validate()` 校验、`Secret` 自动脱敏 | `koanf/v2`、`providers/env/v2`、`mapstructure/v2` |
 | [`migrate`](migrate/doc.go) | SQL 数据库迁移 | 无全局状态 Goose v3 封装、仅支持 SQL 文件（`embed.FS`/`fs.Sub`）、显式 `Up`/`Status`/`Down`/`DownTo` | `goose/v3`（不含 SQL 驱动） |
 
 ### 模块依赖关系
@@ -160,35 +160,43 @@ func main() {
 
 默认情况下，`httpx.Server` 会按固定顺序挂载 `RequestID → TrustedProxyIP → AccessLog → Recoverer` 中间件链，自动提供 `/healthz` 存活探针，并在 `eh.Handle` 返回错误时统一输出 `{"code": ..., "message": ...}` 与 `X-Request-ID` 响应头。
 
-### 2. 分层配置加载与脱敏快照（`config`）
+### 2. 分层配置加载与自动脱敏（`config`）
+
+`config.Load` 从结构体的预填默认值开始，按选项传入顺序合并配置层。下面的应用先读取可选 YAML 文件，再读取 `MYAPP_` 环境变量，最后覆写日志级别。例如，`MYAPP_HTTP__READ_HEADER_TIMEOUT=3s` 设置 `http.read_header_timeout`，`MYAPP_DSN` 设置顶层 `dsn`。
 
 ```go
 type AppConfig struct {
 	HTTP httpx.ServerOptions `json:"http" koanf:"http"`
 	Log  log.Options         `json:"log"  koanf:"log"`
-	DSN  string              `json:"dsn"  koanf:"dsn" validate:"required" sensitive:"true"`
+	DSN  config.Secret       `json:"dsn"  koanf:"dsn"`
 }
 
-cfg := &AppConfig{
-	HTTP: *httpx.NewServerOptions(),
-	Log:  *log.NewOptions(),
+func (c *AppConfig) Validate() error {
+	var dsnErr error
+	if c.DSN == "" {
+		dsnErr = errors.New("dsn is required")
+	}
+	return errors.Join(c.HTTP.Validate(), c.Log.Validate(), dsnErr)
 }
 
-if err := config.Load(
-	cfg,
-	config.WithFile("config.yaml"),
-	config.WithEnvPrefix("MYAPP"), // 例如 MYAPP_HTTP_ADDR、MYAPP_DSN
-	config.WithOverrides(map[string]any{"log.level": "debug"}),
-); err != nil {
-	return err
-}
-
-// 脱敏快照会将标注 sensitive:"true" 的字段替换为 [REDACTED]
-snap, err := config.NewSnapshot(cfg)
-if err == nil {
-	slog.Info("config loaded", slog.Any("config", snap))
+func loadConfig(path string) (*AppConfig, error) {
+	cfg := &AppConfig{
+		HTTP: *httpx.NewServerOptions(),
+		Log:  *log.NewOptions(),
+	}
+	if err := config.Load(cfg,
+		config.WithFile(path),
+		config.WithEnv("MYAPP"),
+		config.WithOverrides(map[string]any{"log.level": "debug"}),
+	); err != nil {
+		return nil, err
+	}
+	slog.Info("config loaded", slog.Any("config", cfg))
+	return cfg, nil
 }
 ```
+
+`WithFile("")` 会跳过可选文件，也可以多次传入 `WithFile` 叠加文件。其他格式或配置服务可通过 `WithProvider(provider, parser)` 加入任意位置。解码成功后，`Load` 调用顶层配置的 `Validate()`。日志与 JSON 将非空 DSN 显示为 `[REDACTED]`，建立数据库连接时用 `cfg.DSN.Value()` 读取原文。
 
 ### 3. 显式数据库迁移（`migrate`）
 
@@ -209,7 +217,7 @@ results, err := migrator.Up(ctx)
 
 仓库在独立子模块 [`examples/httpservice`](examples/httpservice/README.md) 中提供了一个端到端可运行的笔记 REST 服务，完整演示：
 
-- `默认值 → YAML → 环境变量 → 命令行显式覆盖` 四层配置加载与脱敏快照
+- `默认值 → YAML → 环境变量 → 命令行显式覆盖` 四层配置加载、顶层校验与 DSN 自动脱敏
 - 独立迁移命令（`cmd/migrate`）配合 MySQL 8 执行 `status` / `up` / `down` / `down-to`
 - HTTP 服务（`cmd/server`）挂载原生 `chi.Router`、链路 `request_id` 透传与信号优雅关停
 
@@ -221,7 +229,7 @@ results, err := migrator.Up(ctx)
 - [架构决策记录 (`docs/adr/`)](docs/adr/)
   - [ADR 0001：协议无关的 Error Kind 与 HTTP 状态映射](docs/adr/0001-protocol-agnostic-error-kind.md)
   - [ADR 0002：仅错误响应统一信封与保留原生 chi 路由](docs/adr/0002-error-only-envelope-and-native-chi.md)
-  - [ADR 0003：基于结构体 Schema 正向推导环境变量映射](docs/adr/0003-schema-driven-env-mapping.md)
+  - [ADR 0004：Koanf 原生环境变量 Provider、双下划线分层与 snake_case 标签](docs/adr/0004-native-koanf-env-and-snake-case.md)
 - [Git 工作流与 CI 规范 (`docs/agents/git-workflow.md`)](docs/agents/git-workflow.md)
 - [安全策略 (`SECURITY.md`)](SECURITY.md)
 

@@ -41,10 +41,10 @@ database:
 		t.Fatalf("write yaml config: %v", err)
 	}
 
-	t.Setenv("QUAY_EXAMPLE_HTTP_ADDR", "127.0.0.1:8082")
-	t.Setenv("QUAY_EXAMPLE_HTTP_ENABLE_HEALTHZ_LOG", "false")
-	t.Setenv("QUAY_EXAMPLE_HTTP_TRUSTED_PROXIES", "10.0.0.0/8, 172.16.0.0/12")
-	t.Setenv("QUAY_EXAMPLE_LOG_LEVEL", "debug")
+	t.Setenv("QUAY_EXAMPLE_HTTP__ADDR", "127.0.0.1:8082")
+	t.Setenv("QUAY_EXAMPLE_HTTP__ENABLE_HEALTHZ_LOG", "false")
+	t.Setenv("QUAY_EXAMPLE_HTTP__TRUSTED_PROXIES", "10.0.0.0/8,172.16.0.0/12")
+	t.Setenv("QUAY_EXAMPLE_LOG__LEVEL", "debug")
 
 	overrides := map[string]any{
 		"http.addr":               "127.0.0.1:19090",
@@ -91,10 +91,10 @@ database:
 
 func TestConfigEnvOnlyStartupWithoutYAMLFile(t *testing.T) {
 	const rawDSN = "root:envpass@tcp(127.0.0.1:3306)/quay?parseTime=true"
-	t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", rawDSN)
-	t.Setenv("QUAY_EXAMPLE_HTTP_ADDR", "127.0.0.1:0")
-	t.Setenv("QUAY_EXAMPLE_LOG_LEVEL", "info")
-	t.Setenv("QUAY_EXAMPLE_LOG_FORMAT", "json")
+	t.Setenv("QUAY_EXAMPLE_DATABASE__DSN", rawDSN)
+	t.Setenv("QUAY_EXAMPLE_HTTP__ADDR", "127.0.0.1:0")
+	t.Setenv("QUAY_EXAMPLE_LOG__LEVEL", "info")
+	t.Setenv("QUAY_EXAMPLE_LOG__FORMAT", "json")
 
 	cfg, err := httpservice.LoadConfig("", nil)
 	if err != nil {
@@ -184,7 +184,7 @@ func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 	})
 
 	t.Run("unknown prefixed env var fails decode", func(t *testing.T) {
-		t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", "root:pass@tcp(127.0.0.1:3306)/quay?parseTime=true")
+		t.Setenv("QUAY_EXAMPLE_DATABASE__DSN", "root:pass@tcp(127.0.0.1:3306)/quay?parseTime=true")
 		t.Setenv("QUAY_EXAMPLE_NO_SUCH_KEY", "123")
 
 		_, err := httpservice.LoadConfig("", nil)
@@ -205,7 +205,7 @@ func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 
 	t.Run("sensitive custom validation error redacts raw DSN", func(t *testing.T) {
 		const badSecretDSN = "root:UltraSecretToken88@tcp(127.0.0.1:3306)/quay?parseTime=invalid_bool"
-		t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", badSecretDSN)
+		t.Setenv("QUAY_EXAMPLE_DATABASE__DSN", badSecretDSN)
 
 		_, err := httpservice.LoadConfig("", nil)
 		if err == nil {
@@ -224,7 +224,7 @@ func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 func TestConfigRedactsDatabaseDSN(t *testing.T) {
 	const password = "ExampleSecretPass42"
 	dsn := "notes:" + password + "@unix(" + filepath.Join(t.TempDir(), "missing.sock") + ")/notes"
-	t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", dsn)
+	t.Setenv("QUAY_EXAMPLE_DATABASE__DSN", dsn)
 
 	cfg, err := httpservice.LoadConfig("", nil)
 	if err != nil {
@@ -248,7 +248,7 @@ func TestConfigRedactsDatabaseDSN(t *testing.T) {
 		{"console", " config loaded "},
 	} {
 		t.Run(tc.format, func(t *testing.T) {
-			t.Setenv("QUAY_EXAMPLE_LOG_FORMAT", tc.format)
+			t.Setenv("QUAY_EXAMPLE_LOG__FORMAT", tc.format)
 			out, err := exec.CommandContext(t.Context(), bin).CombinedOutput()
 			if err == nil || !bytes.Contains(out, []byte(tc.message)) {
 				t.Fatalf("expected startup log before connection to missing socket failed: %v\n%s", err, out)

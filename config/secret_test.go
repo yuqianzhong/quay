@@ -77,7 +77,7 @@ func TestSecretDecodesOriginalText(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("QUAYSECRET_ENV", "env-credential")
-	err := config.Load(&cfg, config.WithFile(path), config.WithEnvPrefix("QUAYSECRET"),
+	err := config.Load(&cfg, config.WithFile(path), config.WithEnv("QUAYSECRET"),
 		config.WithOverrides(map[string]any{"override": "override-credential"}))
 	if err != nil {
 		t.Fatal(err)

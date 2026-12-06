@@ -93,9 +93,6 @@ linters:
       - path: ^errs/stack\.go$
         linters:
           - errorlint
-      - path: ^config/redact\.go$
-        linters:
-          - errorlint
 
 formatters:
   enable:

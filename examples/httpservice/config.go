@@ -85,15 +85,7 @@ func DefaultConfig() *Config {
 // 当 configFile 为空时跳过 YAML 配置层，仅凭环境变量与显式覆盖层启动。
 func LoadConfig(configFile string, overrides map[string]any) (*Config, error) {
 	cfg := DefaultConfig()
-	opts := make([]config.Option, 0, 3)
-	if configFile != "" {
-		opts = append(opts, config.WithFile(configFile))
-	}
-	opts = append(opts, config.WithEnvPrefix(EnvPrefix))
-	if len(overrides) > 0 {
-		opts = append(opts, config.WithOverrides(overrides))
-	}
-	if err := config.Load(cfg, opts...); err != nil {
+	if err := config.Load(cfg, config.WithFile(configFile), config.WithEnv(EnvPrefix), config.WithOverrides(overrides)); err != nil {
 		return nil, err
 	}
 	return cfg, nil
