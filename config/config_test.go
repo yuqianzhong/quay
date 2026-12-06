@@ -84,8 +84,9 @@ func TestWithProviderLoadsDataAndPreservesSourceErrors(t *testing.T) {
 	var cfg struct {
 		Name string `koanf:"name"`
 	}
+	source := file.Provider(writeYAML(t, "name: native\n"))
 	err := config.Load(&cfg,
-		config.WithProvider(file.Provider(writeYAML(t, "name: native\n")), yaml.Parser()),
+		config.WithProvider(source, yaml.Parser()),
 		config.WithFile(""), config.WithOverrides(nil), config.WithOverrides(map[string]any{}),
 	)
 	if err != nil || cfg.Name != "native" {
@@ -95,6 +96,12 @@ func TestWithProviderLoadsDataAndPreservesSourceErrors(t *testing.T) {
 	err = config.Load(&cfg, config.WithProvider(file.Provider(missing), yaml.Parser()))
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "provider") {
 		t.Errorf("missing provider input: %v", err)
+	}
+	invalid := sharedMap{err: errors.New("invalid input")}
+	for _, opt := range []config.Option{config.WithProvider(invalid, nil), config.WithProvider(source, invalid)} {
+		if err := config.Load(&cfg, opt); !errors.Is(err, invalid.err) || !strings.Contains(err.Error(), "provider") {
+			t.Errorf("missing source error or provider context: %v", err)
+		}
 	}
 	for _, provider := range []koanf.Provider{nil, (*confmap.Confmap)(nil)} {
 		err := config.Load(&cfg, config.WithProvider(provider, nil))
@@ -167,18 +174,56 @@ func TestLoadLayerPermutations(t *testing.T) {
 	permute(0)
 }
 
+type sharedMap struct {
+	data map[string]any
+	err  error
+}
+
+func (m sharedMap) Read() (map[string]any, error) {
+	return m.data, m.err
+}
+
+func (sharedMap) ReadBytes() ([]byte, error) {
+	return nil, errors.New("shared map does not provide bytes")
+}
+
+func (m sharedMap) Unmarshal([]byte) (map[string]any, error) {
+	return m.data, m.err
+}
+
+func (sharedMap) Marshal(map[string]any) ([]byte, error) {
+	return nil, errors.New("shared map does not marshal data")
+}
+
 func TestLoadConcurrentlyWithSharedOptions(t *testing.T) {
-	provider := config.WithProvider(confmap.Provider(map[string]any{"values.port": 80}, "."), nil)
-	override := config.WithOverrides(map[string]any{"values.workers": 3})
-	for i := 1; i <= 16; i++ {
-		t.Run(strconv.Itoa(i), func(t *testing.T) {
-			t.Parallel()
-			var cfg struct {
-				Values map[string]int `koanf:"values"`
-			}
-			err := config.Load(&cfg, provider, override, config.WithOverrides(map[string]any{"values.port": i}))
-			if err != nil || cfg.Values["port"] != i || cfg.Values["workers"] != 3 {
-				t.Errorf("Load: values = %v, err = %v", cfg.Values, err)
+	bytesProvider := file.Provider(writeYAML(t, ""))
+	for _, tc := range []struct {
+		name string
+		opt  func(sharedMap) config.Option
+	}{
+		{"provider", func(m sharedMap) config.Option { return config.WithProvider(m, nil) }},
+		{"parser", func(m sharedMap) config.Option { return config.WithProvider(bytesProvider, m) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := map[string]any{"values": map[any]any{"port": uint16(3)}}
+			provider := tc.opt(sharedMap{data: data})
+			override := config.WithOverrides(map[string]any{"values.workers": 3})
+			t.Cleanup(func() {
+				if values, ok := data["values"].(map[any]any); !ok || values["port"] != uint16(3) || len(values) != 1 {
+					t.Errorf("Load modified its input: %v", data)
+				}
+			})
+			for i := 1; i <= 16; i++ {
+				t.Run(strconv.Itoa(i), func(t *testing.T) {
+					t.Parallel()
+					var cfg struct {
+						Values map[string]any `koanf:"values"`
+					}
+					err := config.Load(&cfg, provider, override, config.WithOverrides(map[string]any{"values.index": i}))
+					if err != nil || cfg.Values["index"] != i || cfg.Values["port"] != uint16(3) || cfg.Values["workers"] != 3 {
+						t.Errorf("Load: values = %v, err = %v", cfg.Values, err)
+					}
+				})
 			}
 		})
 	}
@@ -241,6 +286,31 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 			err := config.Load(&cfg, tc.opt)
 			if err == nil || !strings.Contains(err.Error(), "decode") || !strings.Contains(err.Error(), "tiemout") {
 				t.Errorf("unknown key error = %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsNestedKeysUnderScalarFields(t *testing.T) {
+	t.Setenv("QUAYCONFLICT_PORT", "80")
+	t.Setenv("QUAYCONFLICT_PORT__NAME", "sample")
+	for _, tc := range []struct {
+		name string
+		opt  config.Option
+	}{
+		{"env", config.WithEnv("QUAYCONFLICT")},
+		{"overrides", config.WithOverrides(map[string]any{"port": 80, "port.name": "sample"})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg struct {
+				Port int    `koanf:"port"`
+				Name string `koanf:"name"`
+			}
+			if err := config.Load(&cfg, tc.opt); err == nil || !strings.Contains(err.Error(), "port") {
+				t.Fatalf("Load returned %v for nested key under port", err)
+			}
+			if cfg.Name != "" {
+				t.Errorf("port.name populated sibling name with %q", cfg.Name)
 			}
 		})
 	}

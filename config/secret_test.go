@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,10 +70,7 @@ func TestSecretDecodesOriginalText(t *testing.T) {
 		Env      config.Secret `koanf:"env"`
 		Override config.Secret `koanf:"override"`
 	}
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("file: yaml-credential\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeYAML(t, "file: yaml-credential\n")
 	t.Setenv("QUAYSECRET_ENV", "env-credential")
 	err := config.Load(&cfg, config.WithFile(path), config.WithEnv("QUAYSECRET"),
 		config.WithOverrides(map[string]any{"override": "override-credential"}))

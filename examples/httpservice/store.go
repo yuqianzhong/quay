@@ -39,9 +39,9 @@ type NoteStore interface {
 
 // OpenMySQL 根据数据库配置建立并验证 MySQL 连接池，自动启用 parseTime=true。
 func OpenMySQL(ctx context.Context, cfg DatabaseConfig) (*sql.DB, error) {
-	parsed, err := mysql.ParseDSN(cfg.DSN.Value())
+	parsed, err := cfg.parseDSN()
 	if err != nil {
-		return nil, fmt.Errorf("httpservice: parse mysql dsn: %w", err)
+		return nil, err
 	}
 	parsed.ParseTime = true
 

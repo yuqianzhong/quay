@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/go-viper/mapstructure/v2"
+	"github.com/knadh/koanf/maps"
 	"github.com/knadh/koanf/parsers/yaml"
 	"github.com/knadh/koanf/providers/confmap"
 	"github.com/knadh/koanf/providers/env/v2"
@@ -71,7 +72,11 @@ func WithOverrides(overrides map[string]any) Option {
 
 // WithProvider 使用 Koanf Provider 和 Parser 加载一个配置层。
 // p 必须非 nil。pa 为 nil 时直接读取 Provider 提供的映射。
+// 并发复用该配置层时，Provider 和 Parser 必须支持并发读取。返回的只读映射可以共享。
 func WithProvider(p koanf.Provider, pa koanf.Parser) Option {
+	if pa != nil {
+		pa = copyingParser{pa}
+	}
 	return func(k *koanf.Koanf) error {
 		value := reflect.ValueOf(p)
 		switch value.Kind() {
@@ -82,12 +87,32 @@ func WithProvider(p koanf.Provider, pa koanf.Parser) Option {
 				return errors.New("provider: nil provider")
 			}
 		}
-		layer := koanf.New(keyDelim)
-		if err := layer.Load(p, pa); err != nil {
+		if err := k.Load(copyingProvider{p}, pa); err != nil {
 			return fmt.Errorf("provider %T: %w", p, err)
 		}
-		return k.Merge(layer)
+		return nil
 	}
+}
+
+type copyingProvider struct{ koanf.Provider }
+
+// Read 返回 Provider 映射的独立副本。
+func (p copyingProvider) Read() (map[string]any, error) {
+	return copyInputMap(p.Provider.Read())
+}
+
+type copyingParser struct{ koanf.Parser }
+
+// Unmarshal 返回 Parser 解码结果的独立副本。
+func (p copyingParser) Unmarshal(data []byte) (map[string]any, error) {
+	return copyInputMap(p.Parser.Unmarshal(data))
+}
+
+func copyInputMap(data map[string]any, err error) (map[string]any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return maps.Copy(data), nil
 }
 
 // Load 将各配置层按传入顺序合并到预填默认值的非 nil 结构体指针 dst。

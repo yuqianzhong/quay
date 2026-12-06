@@ -45,11 +45,8 @@ func (d *DatabaseConfig) Validate() error {
 		return errors.New("httpservice: nil database config")
 	}
 	var errs []error
-	dsn := d.DSN.Value()
-	if strings.TrimSpace(dsn) == "" {
-		errs = append(errs, errors.New("httpservice: database dsn must not be empty"))
-	} else if _, err := mysql.ParseDSN(dsn); err != nil {
-		errs = append(errs, errors.New("httpservice: invalid mysql dsn"))
+	if _, err := d.parseDSN(); err != nil {
+		errs = append(errs, err)
 	}
 	if d.MaxOpenConns < 1 {
 		errs = append(errs, errors.New("httpservice: max_open_conns must be positive"))
@@ -64,6 +61,18 @@ func (d *DatabaseConfig) Validate() error {
 		errs = append(errs, errors.New("httpservice: conn_max_lifetime must not be negative"))
 	}
 	return errors.Join(errs...)
+}
+
+func (d *DatabaseConfig) parseDSN() (*mysql.Config, error) {
+	dsn := d.DSN.Value()
+	if strings.TrimSpace(dsn) == "" {
+		return nil, errors.New("httpservice: database dsn must not be empty")
+	}
+	parsed, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, errors.New("httpservice: invalid mysql dsn")
+	}
+	return parsed, nil
 }
 
 // DefaultConfig 返回携带生产安全默认值的示例服务配置。

@@ -8,7 +8,9 @@ import (
 // RedactedValue 是非空 [Secret] 的脱敏占位文本。
 const RedactedValue = "[REDACTED]"
 
-// Secret 保存敏感字段的原始文本。格式化、日志和序列化输出将非空值显示为 [RedactedValue]。
+// Secret 保存敏感文本，其格式化、日志和序列化接口将非空值显示为 [RedactedValue]。
+// 在配置结构体中，Secret 值字段及其各级父字段应当导出。映射应使用普通的非敏感键，将 Secret 放在值中。
+// 含有私有敏感状态的类型应自行实现日志和格式化接口，只输出可公开的字段。
 type Secret string
 
 // Value 返回敏感字段的原始文本。

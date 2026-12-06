@@ -166,6 +166,19 @@ func TestConfigValidatesDatabaseLimits(t *testing.T) {
 	}
 }
 
+func TestOpenMySQLReportsInvalidDSN(t *testing.T) {
+	cfg := httpservice.DefaultConfig().Database
+	cfg.DSN = "/db?timeout=sample-duration"
+	db, err := httpservice.OpenMySQL(t.Context(), cfg)
+	if db != nil {
+		_ = db.Close()
+		t.Fatal("OpenMySQL returned a connection pool for an invalid DSN")
+	}
+	if err == nil || !strings.Contains(err.Error(), "dsn") || strings.Contains(err.Error(), "sample-duration") {
+		t.Fatal("OpenMySQL should report an invalid DSN without including its contents")
+	}
+}
+
 func TestLoadConfigRejectsInvalidSettings(t *testing.T) {
 	t.Run("unknown YAML key fails decode", func(t *testing.T) {
 		yamlPath := filepath.Join(t.TempDir(), "bad.yaml")
