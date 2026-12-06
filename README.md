@@ -37,7 +37,7 @@ Quay 提供 **结构化日志（`log`）**、**业务错误（`errs`）**、**HT
 - **按需组合，零框架锁定**：按职责拆分为五个顶层包；`log` 与 `errs` 零第三方依赖，可独立用于任意 Go 项目。
 - **拥抱标准库与原生生态**：基于 `log/slog`、`net/http`、原生 `chi.Router`、Koanf v2 与 Goose v3；不封装私有路由 DSL，不对成功响应强套统一信封（详见 [ADR 0002](docs/adr/0002-error-only-envelope-and-native-chi.md)）。
 - **协议无关的错误语义**：`errs` 定义 10 个内置**错误类别**（Error Kind）与稳定**业务数字码**，由 `httpx` 映射为默认 HTTP 状态码并支持按需覆写（详见 [ADR 0001](docs/adr/0001-protocol-agnostic-error-kind.md)）。
-- **Koanf 原生配置层**支持 YAML、环境变量、显式覆盖和自定义 Provider。环境变量以 `__` 分层并保留键名中的 `_`，启动时拒绝未知键。见 [ADR 0004](docs/adr/0004-native-koanf-env-and-snake-case.md)。
+- **Koanf 原生配置层**支持 YAML、环境变量、显式覆盖和自定义 Provider。环境变量以 `__` 分层并保留键名中的 `_`，启动时拒绝合并结果中的未知键。见 [ADR 0004](docs/adr/0004-native-koanf-env-and-snake-case.md)。
 - **生产安全默认值**：`httpx.Server` 内置读写与优雅关停超时、1MiB 请求头/请求体上限、默认屏蔽 `/healthz` 访问日志噪音，且不隐式接管进程信号。
 
 ## 模块一览
@@ -196,7 +196,9 @@ func loadConfig(path string) (*AppConfig, error) {
 }
 ```
 
-`WithFile("")` 会跳过可选文件，也可以多次传入 `WithFile` 叠加文件。其他格式或配置服务可通过 `WithProvider(provider, parser)` 加入任意位置。解码成功后，`Load` 调用顶层配置的 `Validate()`。日志与 JSON 将非空 DSN 显示为 `[REDACTED]`，建立数据库连接时用 `cfg.DSN.Value()` 读取原文。
+`WithFile("")` 会跳过可选文件，也可以多次传入 `WithFile` 叠加文件。其他格式或配置服务可通过 `WithProvider(provider, parser)` 加入任意位置。
+
+`Load` 合并所有配置层后，在解码时检查结果中的未知键。如果后续配置层整体替换了先前的子树，该位置只解码替换后的值。解码成功后，`Load` 调用顶层配置的 `Validate()`。日志与 JSON 将非空 DSN 显示为 `[REDACTED]`，建立数据库连接时用 `cfg.DSN.Value()` 读取原文。
 
 整份配置需要格式化或记录到日志时，请导出 `Secret` 值字段及其各级父字段。映射的键使用普通的非敏感字符串，敏感内容放在映射值中。如果类型含有私有敏感状态，应在该类型上显式实现所用的输出接口，例如 `slog.LogValuer`、`fmt.Stringer` 和 `fmt.GoStringer`，只输出可公开的信息。
 
