@@ -50,10 +50,10 @@ func TestOptionsJSONAndKoanfTags(t *testing.T) {
 		"Service":     {json: "service", koanf: "service"},
 		"Level":       {json: "level", koanf: "level"},
 		"Format":      {json: "format", koanf: "format"},
-		"AddSource":   {json: "add-source", koanf: "add-source"},
-		"FullSource":  {json: "full-source", koanf: "full-source"},
-		"EnableColor": {json: "enable-color", koanf: "enable-color"},
-		"OutputPaths": {json: "output-paths", koanf: "output-paths"},
+		"AddSource":   {json: "add_source", koanf: "add_source"},
+		"FullSource":  {json: "full_source", koanf: "full_source"},
+		"EnableColor": {json: "enable_color", koanf: "enable_color"},
+		"OutputPaths": {json: "output_paths", koanf: "output_paths"},
 		"LevelVar":    {json: "-", koanf: "-"},
 	}
 
@@ -86,10 +86,10 @@ func TestOptionsEmbeddedInAppConfigJSONSerialization(t *testing.T) {
 			"service": "billing-api",
 			"level": "debug",
 			"format": "text",
-			"add-source": true,
-			"full-source": true,
-			"enable-color": true,
-			"output-paths": ["stdout", "/tmp/app.log"]
+			"add_source": true,
+			"full_source": true,
+			"enable_color": true,
+			"output_paths": ["stdout", "/tmp/app.log"]
 		}
 	}`
 

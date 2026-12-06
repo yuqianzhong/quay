@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yuqianzhong/quay/config"
 	"github.com/yuqianzhong/quay/examples/httpservice"
 	"github.com/yuqianzhong/quay/httpx"
 	"github.com/yuqianzhong/quay/log"
@@ -60,11 +59,7 @@ func run() error {
 	}
 	defer func() { _ = cleanup() }()
 
-	snap, err := config.NewSnapshot(cfg)
-	if err != nil {
-		return err
-	}
-	slog.Info("config loaded", slog.Any("config", snap))
+	slog.Info("config loaded", slog.Any("config", cfg))
 
 	pingCtx, cancelPing := context.WithTimeout(context.Background(), 10*time.Second)
 	db, err := httpservice.OpenMySQL(pingCtx, cfg.Database)

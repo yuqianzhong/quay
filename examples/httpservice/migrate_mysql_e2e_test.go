@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"github.com/yuqianzhong/quay/config"
 	"github.com/yuqianzhong/quay/examples/httpservice"
 	"github.com/yuqianzhong/quay/httpx"
 	"github.com/yuqianzhong/quay/migrate"
@@ -48,7 +49,7 @@ func TestRunMigrateCommandArgumentValidation(t *testing.T) {
 	}
 
 	t.Run("explicit empty or whitespace -dsn stops instead of falling back to env", func(t *testing.T) {
-		t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", "root:quay@tcp(127.0.0.1:3306)/quay?parseTime=true")
+		t.Setenv("QUAY_EXAMPLE_DATABASE__DSN", "root:quay@tcp(127.0.0.1:3306)/quay?parseTime=true")
 		for _, flagVal := range []string{"", "   "} {
 			var stdout, stderr bytes.Buffer
 			err := httpservice.RunMigrateCommand(ctx, []string{"-dsn", flagVal, "status"}, &stdout, &stderr)
@@ -62,7 +63,7 @@ func TestRunMigrateCommandArgumentValidation(t *testing.T) {
 	})
 
 	t.Run("whitespace-only DSN from env is rejected before opening connection", func(t *testing.T) {
-		t.Setenv("QUAY_EXAMPLE_DATABASE_DSN", "          ")
+		t.Setenv("QUAY_EXAMPLE_DATABASE__DSN", "          ")
 		var stdout, stderr bytes.Buffer
 		err := httpservice.RunMigrateCommand(ctx, []string{"status"}, &stdout, &stderr)
 		if err == nil {
@@ -229,7 +230,7 @@ func TestMySQLStandaloneMigrateCommandLifecycleAndHTTPService(t *testing.T) {
 	}
 
 	appDB, err := httpservice.OpenMySQL(context.Background(), httpservice.DatabaseConfig{
-		DSN:             dsn,
+		DSN:             config.Secret(dsn),
 		MaxOpenConns:    5,
 		MaxIdleConns:    2,
 		ConnMaxLifetime: time.Minute,

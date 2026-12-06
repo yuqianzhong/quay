@@ -36,19 +36,19 @@ const (
 )
 
 // ServerOptions 定义 HTTP 服务端运行时与默认中间件链的配置项。
-// 同时携带 json、koanf 与 validate 结构体标签，可直接嵌入应用配置结构体并由 config.Load 加载校验。
+// 使用 json 与 koanf 标签，可嵌入应用配置结构体并通过 [ServerOptions.Validate] 校验。
 type ServerOptions struct {
-	Addr              string        `json:"addr"                 koanf:"addr"                 validate:"required"`
-	ReadHeaderTimeout time.Duration `json:"read-header-timeout"  koanf:"read-header-timeout"  validate:"gt=0"`
-	ReadTimeout       time.Duration `json:"read-timeout"         koanf:"read-timeout"         validate:"gte=0"`
-	WriteTimeout      time.Duration `json:"write-timeout"        koanf:"write-timeout"        validate:"gte=0"`
-	IdleTimeout       time.Duration `json:"idle-timeout"         koanf:"idle-timeout"         validate:"gte=0"`
-	ShutdownTimeout   time.Duration `json:"shutdown-timeout"     koanf:"shutdown-timeout"     validate:"gt=0"`
-	MaxHeaderBytes    int           `json:"max-header-bytes"     koanf:"max-header-bytes"     validate:"gt=0"`
-	TrustedProxies    []string      `json:"trusted-proxies"      koanf:"trusted-proxies"      validate:"dive,cidr"`
-	TrustRealIPHeader bool          `json:"trust-real-ip-header" koanf:"trust-real-ip-header"`
-	IgnoreRequestID   bool          `json:"ignore-request-id"    koanf:"ignore-request-id"`
-	EnableHealthzLog  bool          `json:"enable-healthz-log"   koanf:"enable-healthz-log"`
+	Addr              string        `json:"addr"                 koanf:"addr"`
+	ReadHeaderTimeout time.Duration `json:"read_header_timeout"  koanf:"read_header_timeout"`
+	ReadTimeout       time.Duration `json:"read_timeout"         koanf:"read_timeout"`
+	WriteTimeout      time.Duration `json:"write_timeout"        koanf:"write_timeout"`
+	IdleTimeout       time.Duration `json:"idle_timeout"         koanf:"idle_timeout"`
+	ShutdownTimeout   time.Duration `json:"shutdown_timeout"     koanf:"shutdown_timeout"`
+	MaxHeaderBytes    int           `json:"max_header_bytes"     koanf:"max_header_bytes"`
+	TrustedProxies    []string      `json:"trusted_proxies"      koanf:"trusted_proxies"`
+	TrustRealIPHeader bool          `json:"trust_real_ip_header" koanf:"trust_real_ip_header"`
+	IgnoreRequestID   bool          `json:"ignore_request_id"    koanf:"ignore_request_id"`
+	EnableHealthzLog  bool          `json:"enable_healthz_log"   koanf:"enable_healthz_log"`
 }
 
 // NewServerOptions 返回带有生产安全默认值的 ServerOptions。
@@ -80,22 +80,22 @@ func (o *ServerOptions) validateWithProxies() ([]netip.Prefix, error) {
 		errs = append(errs, err)
 	}
 	if o.ReadHeaderTimeout <= 0 {
-		errs = append(errs, fmt.Errorf("httpx: read-header-timeout must be positive, got %v", o.ReadHeaderTimeout))
+		errs = append(errs, fmt.Errorf("httpx: read_header_timeout must be positive, got %v", o.ReadHeaderTimeout))
 	}
 	if o.ReadTimeout < 0 {
-		errs = append(errs, fmt.Errorf("httpx: read-timeout must not be negative, got %v", o.ReadTimeout))
+		errs = append(errs, fmt.Errorf("httpx: read_timeout must not be negative, got %v", o.ReadTimeout))
 	}
 	if o.WriteTimeout < 0 {
-		errs = append(errs, fmt.Errorf("httpx: write-timeout must not be negative, got %v", o.WriteTimeout))
+		errs = append(errs, fmt.Errorf("httpx: write_timeout must not be negative, got %v", o.WriteTimeout))
 	}
 	if o.IdleTimeout < 0 {
-		errs = append(errs, fmt.Errorf("httpx: idle-timeout must not be negative, got %v", o.IdleTimeout))
+		errs = append(errs, fmt.Errorf("httpx: idle_timeout must not be negative, got %v", o.IdleTimeout))
 	}
 	if o.ShutdownTimeout <= 0 {
-		errs = append(errs, fmt.Errorf("httpx: shutdown-timeout must be positive, got %v", o.ShutdownTimeout))
+		errs = append(errs, fmt.Errorf("httpx: shutdown_timeout must be positive, got %v", o.ShutdownTimeout))
 	}
 	if o.MaxHeaderBytes <= 0 {
-		errs = append(errs, fmt.Errorf("httpx: max-header-bytes must be positive, got %d", o.MaxHeaderBytes))
+		errs = append(errs, fmt.Errorf("httpx: max_header_bytes must be positive, got %d", o.MaxHeaderBytes))
 	}
 	prefixes, err := ParseTrustedProxies(o.TrustedProxies)
 	if err != nil {

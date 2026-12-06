@@ -76,7 +76,7 @@ go run ./cmd/migrate -config ./config.example.yaml up
 #### 方式 A：YAML + 环境变量 + 命令行显式覆盖（四层配置层）
 
 ```bash
-QUAY_EXAMPLE_LOG_LEVEL=debug \
+QUAY_EXAMPLE_LOG__LEVEL=debug \
   go run ./cmd/server -config ./config.example.yaml -addr 127.0.0.1:8080
 ```
 
@@ -85,13 +85,15 @@ QUAY_EXAMPLE_LOG_LEVEL=debug \
 省略 `-config` 即可跳过 YAML 配置层，仅凭环境变量与默认值启动：
 
 ```bash
-QUAY_EXAMPLE_DATABASE_DSN="root:quay@tcp(127.0.0.1:3306)/quay?parseTime=true" \
-QUAY_EXAMPLE_HTTP_ADDR="127.0.0.1:8080" \
-QUAY_EXAMPLE_LOG_FORMAT="console" \
+QUAY_EXAMPLE_DATABASE__DSN="root:quay@tcp(127.0.0.1:3306)/quay?parseTime=true" \
+QUAY_EXAMPLE_HTTP__ADDR="127.0.0.1:8080" \
+QUAY_EXAMPLE_LOG__FORMAT="console" \
   go run ./cmd/server
 ```
 
-启动日志会自动输出经脱敏处理后的配置快照，`database.dsn` 等**敏感字段**均替换为 `[REDACTED]`。
+环境变量在 `QUAY_EXAMPLE_` 前缀后用 `__` 表示嵌套层级，单下划线保留为键名的一部分。例如，`QUAY_EXAMPLE_HTTP__READ_HEADER_TIMEOUT=3s` 对应 YAML 的 `http.read_header_timeout`。
+
+加载后，顶层 `Config.Validate()` 汇总 HTTP、日志与数据库校验错误。启动日志通过 `slog.Any("config", cfg)` 记录配置。`database.dsn` 使用 `config.Secret`，非空值在日志和 JSON 中显示为 `[REDACTED]`。
 
 ### 4. 验证 HTTP 接口与链路日志
 

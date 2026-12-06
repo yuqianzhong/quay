@@ -71,10 +71,6 @@ func RunMigrateCommand(ctx context.Context, args []string, stdout, stderr io.Wri
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(cfg.Database.DSN) == "" {
-		return errors.New("migrate: database dsn must not be empty")
-	}
-
 	migFS := migrations.FS()
 	if strings.TrimSpace(*dirOverride) != "" {
 		migFS = os.DirFS(*dirOverride)

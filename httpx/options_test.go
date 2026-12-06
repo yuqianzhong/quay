@@ -65,16 +65,16 @@ func TestServerOptionsDefaultsAndValidation(t *testing.T) {
 		}
 		for _, key := range []string{
 			"addr",
-			"read-header-timeout",
-			"read-timeout",
-			"write-timeout",
-			"idle-timeout",
-			"shutdown-timeout",
-			"max-header-bytes",
-			"trusted-proxies",
-			"trust-real-ip-header",
-			"ignore-request-id",
-			"enable-healthz-log",
+			"read_header_timeout",
+			"read_timeout",
+			"write_timeout",
+			"idle_timeout",
+			"shutdown_timeout",
+			"max_header_bytes",
+			"trusted_proxies",
+			"trust_real_ip_header",
+			"ignore_request_id",
+			"enable_healthz_log",
 		} {
 			if _, ok := m[key]; !ok {
 				t.Errorf("JSON output missing key %q: %s", key, string(raw))
@@ -142,33 +142,37 @@ func TestServerOptionsDefaultsAndValidation(t *testing.T) {
 	})
 }
 
-func TestServerOptionsConfigLoadIntegration(t *testing.T) {
-	type appConfig struct {
-		HTTP httpx.ServerOptions `json:"http" koanf:"http"`
-	}
+type appConfig struct {
+	HTTP httpx.ServerOptions `json:"http" koanf:"http"`
+}
 
+func (c *appConfig) Validate() error {
+	return c.HTTP.Validate()
+}
+
+func TestServerOptionsConfigLoadIntegration(t *testing.T) {
 	dir := t.TempDir()
 	yamlPath := filepath.Join(dir, "config.yaml")
 	yamlContent := `http:
   addr: "127.0.0.1:9090"
-  read-header-timeout: 3s
-  read-timeout: 10s
-  write-timeout: 20s
-  idle-timeout: 45s
-  shutdown-timeout: 8s
-  max-header-bytes: 524288
-  trusted-proxies:
+  read_header_timeout: 3s
+  read_timeout: 10s
+  write_timeout: 20s
+  idle_timeout: 45s
+  shutdown_timeout: 8s
+  max_header_bytes: 524288
+  trusted_proxies:
     - "10.0.0.0/8"
-  trust-real-ip-header: true
-  ignore-request-id: true
-  enable-healthz-log: true
+  trust_real_ip_header: true
+  ignore_request_id: true
+  enable_healthz_log: true
 `
 	if err := os.WriteFile(yamlPath, []byte(yamlContent), 0o600); err != nil {
 		t.Fatalf("write yaml failed: %v", err)
 	}
 
-	t.Setenv("QUAY_TEST_HTTP_SHUTDOWN_TIMEOUT", "12s")
-	t.Setenv("QUAY_TEST_HTTP_TRUSTED_PROXIES", "10.0.0.0/8,192.168.0.0/16")
+	t.Setenv("QUAY_TEST_HTTP__SHUTDOWN_TIMEOUT", "12s")
+	t.Setenv("QUAY_TEST_HTTP__TRUSTED_PROXIES", "10.0.0.0/8,192.168.0.0/16")
 
 	cfg := appConfig{
 		HTTP: *httpx.NewServerOptions(),
@@ -176,9 +180,9 @@ func TestServerOptionsConfigLoadIntegration(t *testing.T) {
 	if err := config.Load(
 		&cfg,
 		config.WithFile(yamlPath),
-		config.WithEnvPrefix("QUAY_TEST"),
+		config.WithEnv("QUAY_TEST"),
 		config.WithOverrides(map[string]any{
-			"http.write-timeout": "25s",
+			"http.write_timeout": "25s",
 		}),
 	); err != nil {
 		t.Fatalf("config.Load failed: %v", err)
@@ -209,8 +213,8 @@ func TestServerOptionsConfigLoadIntegration(t *testing.T) {
 
 	badCfg := appConfig{HTTP: *httpx.NewServerOptions()}
 	err := config.Load(&badCfg, config.WithOverrides(map[string]any{
-		"http.max-header-bytes": 0,
-		"http.trusted-proxies":  []string{"not-a-cidr"},
+		"http.max_header_bytes": 0,
+		"http.trusted_proxies":  []string{"not-a-cidr"},
 	}))
 	if err == nil {
 		t.Fatal("config.Load with invalid ServerOptions = nil, want validation error")
