@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
+	"github.com/yuqianzhong/quay/config"
 	"github.com/yuqianzhong/quay/examples/httpservice"
 	"github.com/yuqianzhong/quay/httpx"
 	"github.com/yuqianzhong/quay/migrate"
@@ -229,7 +230,7 @@ func TestMySQLStandaloneMigrateCommandLifecycleAndHTTPService(t *testing.T) {
 	}
 
 	appDB, err := httpservice.OpenMySQL(context.Background(), httpservice.DatabaseConfig{
-		DSN:             dsn,
+		DSN:             config.Secret(dsn),
 		MaxOpenConns:    5,
 		MaxIdleConns:    2,
 		ConnMaxLifetime: time.Minute,

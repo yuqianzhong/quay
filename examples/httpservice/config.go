@@ -23,27 +23,45 @@ type Config struct {
 	Database DatabaseConfig      `json:"database" koanf:"database"`
 }
 
-// DatabaseConfig 定义 MySQL 数据库连接与连接池配置。
-type DatabaseConfig struct {
-	DSN             string        `json:"dsn"               koanf:"dsn"               validate:"required,min=10" sensitive:"true"`
-	MaxOpenConns    int           `json:"max_open_conns"    koanf:"max_open_conns"    validate:"gte=1"`
-	MaxIdleConns    int           `json:"max_idle_conns"    koanf:"max_idle_conns"    validate:"gte=0"`
-	ConnMaxLifetime time.Duration `json:"conn_max_lifetime" koanf:"conn_max_lifetime" validate:"gte=0"`
+// Validate 汇总 HTTP、日志和数据库配置的校验错误。
+func (c *Config) Validate() error {
+	if c == nil {
+		return errors.New("httpservice: nil config")
+	}
+	return errors.Join(c.HTTP.Validate(), c.Log.Validate(), c.Database.Validate())
 }
 
-// Validate 校验 MySQL DSN 格式合法性及连接池上下限关系。
+// DatabaseConfig 定义 MySQL 数据库连接与连接池配置。
+type DatabaseConfig struct {
+	DSN             config.Secret `json:"dsn"               koanf:"dsn"`
+	MaxOpenConns    int           `json:"max_open_conns"    koanf:"max_open_conns"`
+	MaxIdleConns    int           `json:"max_idle_conns"    koanf:"max_idle_conns"`
+	ConnMaxLifetime time.Duration `json:"conn_max_lifetime" koanf:"conn_max_lifetime"`
+}
+
+// Validate 校验 MySQL DSN、连接池大小和连接生命周期。
 func (d *DatabaseConfig) Validate() error {
 	if d == nil {
 		return errors.New("httpservice: nil database config")
 	}
 	var errs []error
-	if strings.TrimSpace(d.DSN) != "" {
-		if _, err := mysql.ParseDSN(d.DSN); err != nil {
-			errs = append(errs, fmt.Errorf("httpservice: invalid mysql dsn: %w", err))
-		}
+	dsn := d.DSN.Value()
+	if strings.TrimSpace(dsn) == "" {
+		errs = append(errs, errors.New("httpservice: database dsn must not be empty"))
+	} else if _, err := mysql.ParseDSN(dsn); err != nil {
+		errs = append(errs, errors.New("httpservice: invalid mysql dsn"))
+	}
+	if d.MaxOpenConns < 1 {
+		errs = append(errs, errors.New("httpservice: max_open_conns must be positive"))
+	}
+	if d.MaxIdleConns < 0 {
+		errs = append(errs, errors.New("httpservice: max_idle_conns must not be negative"))
 	}
 	if d.MaxIdleConns > d.MaxOpenConns {
 		errs = append(errs, fmt.Errorf("httpservice: max_idle_conns (%d) must not exceed max_open_conns (%d)", d.MaxIdleConns, d.MaxOpenConns))
+	}
+	if d.ConnMaxLifetime < 0 {
+		errs = append(errs, errors.New("httpservice: conn_max_lifetime must not be negative"))
 	}
 	return errors.Join(errs...)
 }
