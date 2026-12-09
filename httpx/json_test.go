@@ -3,7 +3,7 @@ package httpx_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"math"
@@ -132,6 +132,37 @@ func TestWriteJSON(t *testing.T) {
 		}
 		if len(body) != 0 {
 			t.Fatalf("body = %q, want empty", string(body))
+		}
+	})
+
+	t.Run("EncodesNilSliceAsEmptyArrayUnderJSONV2", func(t *testing.T) {
+		t.Parallel()
+
+		type listResp struct {
+			Items []string `json:"items"`
+		}
+
+		errCh := make(chan error, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			errCh <- httpx.WriteJSON(w, http.StatusOK, listResp{})
+		}))
+		defer srv.Close()
+
+		resp, err := srv.Client().Get(srv.URL)
+		if err != nil {
+			t.Fatalf("GET failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if writeErr := <-errCh; writeErr != nil {
+			t.Fatalf("WriteJSON unexpected error: %v", writeErr)
+		}
+		raw, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read body failed: %v", err)
+		}
+		if got := strings.TrimSpace(string(raw)); got != `{"items":[]}` {
+			t.Fatalf("body = %q, want %q", got, `{"items":[]}`)
 		}
 	})
 }
@@ -291,6 +322,7 @@ func TestDecodeJSON(t *testing.T) {
 			{name: "SyntaxError", body: `{"name":`},
 			{name: "NotJSON", body: `hello`},
 			{name: "TypeMismatch", body: `{"name":"book","qty":"three"}`},
+			{name: "DuplicateKeys", body: `{"name":"a","name":"b","qty":1}`},
 			{name: "MultipleJSONValues", body: `{"name":"a","qty":1}{"name":"b","qty":2}`},
 			{name: "TrailingGarbage", body: `{"name":"a","qty":1} trailing`},
 		}
@@ -331,21 +363,55 @@ func TestDecodeJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("TypeMismatchReportsJSONFieldPathWithoutStructName", func(t *testing.T) {
+		t.Parallel()
+
+		type nestedPayload struct {
+			Inner struct {
+				Count int `json:"count"`
+			} `json:"inner"`
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"inner":{"count":"bad"}}`))
+		var dst nestedPayload
+		err := httpx.DecodeJSON(req, &dst)
+		bizErr, ok := errs.From(err)
+		if !ok || bizErr.Kind() != errs.InvalidArgument {
+			t.Fatalf("error = %T (%v), want InvalidArgument", err, err)
+		}
+		if want := "invalid value for field inner.count"; bizErr.Message() != want {
+			t.Fatalf("Message = %q, want %q", bizErr.Message(), want)
+		}
+		if strings.Contains(bizErr.Message(), "nestedPayload") {
+			t.Fatalf("Message leaked internal Go struct name: %q", bizErr.Message())
+		}
+	})
+
 	t.Run("ServerBugsAndContextErrorsAreNotConvertedToInvalidArgument", func(t *testing.T) {
 		t.Parallel()
 
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a"}`))
 		var nonPtr createOrderReq
-		err := httpx.DecodeJSON(req, nonPtr)
-		if _, ok := errors.AsType[*json.InvalidUnmarshalError](err); !ok {
-			t.Fatalf("non-pointer dst error = %v, want *json.InvalidUnmarshalError", err)
-		}
-		if _, ok := errs.From(err); ok {
-			t.Fatalf("non-pointer dst should not be converted to business error, got %v", err)
+		var nilPtr *createOrderReq
+		for _, tc := range []struct {
+			name string
+			dst  any
+		}{
+			{name: "non-pointer", dst: nonPtr},
+			{name: "typed-nil", dst: nilPtr},
+			{name: "untyped-nil", dst: nil},
+		} {
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a"}`))
+			err := httpx.DecodeJSON(req, tc.dst)
+			if _, ok := errors.AsType[*json.SemanticError](err); !ok {
+				t.Fatalf("%s dst error = %T (%v), want *json.SemanticError", tc.name, err, err)
+			}
+			if _, ok := errs.From(err); ok {
+				t.Fatalf("%s dst should not be converted to business error, got %v", tc.name, err)
+			}
 		}
 
 		canceledReq := httptest.NewRequest(http.MethodPost, "/", errReader{err: context.Canceled})
-		err = httpx.DecodeJSON(canceledReq, &nonPtr)
+		err := httpx.DecodeJSON(canceledReq, &nonPtr)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled reader error = %v, want context.Canceled", err)
 		}

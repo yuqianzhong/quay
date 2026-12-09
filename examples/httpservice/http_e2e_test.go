@@ -3,7 +3,7 @@ package httpservice_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -167,7 +167,7 @@ func TestHTTPServiceCRUDAndRequestIDConsistency(t *testing.T) {
 	}
 
 	var created httpservice.Note
-	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
+	if err := json.UnmarshalRead(createResp.Body, &created); err != nil {
 		t.Fatalf("decode created note: %v", err)
 	}
 	if created.ID <= 0 || created.Title != "Quay Release" || created.Tag != "release" {
@@ -190,7 +190,7 @@ func TestHTTPServiceCRUDAndRequestIDConsistency(t *testing.T) {
 	}
 
 	var fetched httpservice.Note
-	if err := json.NewDecoder(getResp.Body).Decode(&fetched); err != nil {
+	if err := json.UnmarshalRead(getResp.Body, &fetched); err != nil {
 		t.Fatalf("decode fetched note: %v", err)
 	}
 	if fetched.ID != created.ID || fetched.Title != created.Title {
@@ -258,7 +258,7 @@ func TestHTTPServiceWrappedAndJoinedBusinessErrorMapping(t *testing.T) {
 		t.Fatalf("wrapped ErrNoteNotFound status = %d, want 404", notFoundResp.StatusCode)
 	}
 	var nfErr httpx.ErrorResponse
-	if err := json.NewDecoder(notFoundResp.Body).Decode(&nfErr); err != nil {
+	if err := json.UnmarshalRead(notFoundResp.Body, &nfErr); err != nil {
 		t.Fatalf("decode 404 body: %v", err)
 	}
 	if nfErr.Code != httpservice.ErrNoteNotFound.Code() {
@@ -275,7 +275,7 @@ func TestHTTPServiceWrappedAndJoinedBusinessErrorMapping(t *testing.T) {
 		t.Fatalf("errors.Join validation status = %d, want 400", invalidResp.StatusCode)
 	}
 	var invErr httpx.ErrorResponse
-	if err := json.NewDecoder(invalidResp.Body).Decode(&invErr); err != nil {
+	if err := json.UnmarshalRead(invalidResp.Body, &invErr); err != nil {
 		t.Fatalf("decode 400 body: %v", err)
 	}
 	if invErr.Code != httpservice.ErrInvalidNote.Code() {
@@ -292,7 +292,7 @@ func TestHTTPServiceWrappedAndJoinedBusinessErrorMapping(t *testing.T) {
 		t.Fatalf("joined multi-error status = %d, want 409 (depth-first first match)", joinedResp.StatusCode)
 	}
 	var joinErr httpx.ErrorResponse
-	if err := json.NewDecoder(joinedResp.Body).Decode(&joinErr); err != nil {
+	if err := json.UnmarshalRead(joinedResp.Body, &joinErr); err != nil {
 		t.Fatalf("decode 409 body: %v", err)
 	}
 	if joinErr.Code != httpservice.ErrDuplicateTitle.Code() {

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -256,7 +256,7 @@ func TestMySQLStandaloneMigrateCommandLifecycleAndHTTPService(t *testing.T) {
 		t.Fatalf("POST /api/v1/notes status = %d, want 201", createResp.StatusCode)
 	}
 	var created httpservice.Note
-	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
+	if err := json.UnmarshalRead(createResp.Body, &created); err != nil {
 		t.Fatalf("decode created MySQL note: %v", err)
 	}
 
@@ -273,7 +273,7 @@ func TestMySQLStandaloneMigrateCommandLifecycleAndHTTPService(t *testing.T) {
 		t.Fatalf("duplicate title status = %d, want 409", dupResp.StatusCode)
 	}
 	var dupErr httpx.ErrorResponse
-	if err := json.NewDecoder(dupResp.Body).Decode(&dupErr); err != nil {
+	if err := json.UnmarshalRead(dupResp.Body, &dupErr); err != nil {
 		t.Fatalf("decode duplicate error: %v", err)
 	}
 	if dupErr.Code != httpservice.ErrDuplicateTitle.Code() {
@@ -289,7 +289,7 @@ func TestMySQLStandaloneMigrateCommandLifecycleAndHTTPService(t *testing.T) {
 		t.Fatalf("GET /api/v1/notes status = %d, want 200", listResp.StatusCode)
 	}
 	var listed []httpservice.Note
-	if err := json.NewDecoder(listResp.Body).Decode(&listed); err != nil {
+	if err := json.UnmarshalRead(listResp.Body, &listed); err != nil {
 		t.Fatalf("decode listed MySQL notes: %v", err)
 	}
 	if len(listed) != 1 || listed[0].ID != created.ID || listed[0].Tag != "db" {

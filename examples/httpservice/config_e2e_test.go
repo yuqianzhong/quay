@@ -2,7 +2,8 @@ package httpservice_test
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -243,7 +244,10 @@ func TestConfigRedactsDatabaseDSN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := json.Marshal(cfg)
+	durationMarshaler := json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+		return enc.WriteToken(jsontext.String(d.String()))
+	}))
+	data, err := json.Marshal(cfg, durationMarshaler)
 	if err != nil {
 		t.Fatal(err)
 	}

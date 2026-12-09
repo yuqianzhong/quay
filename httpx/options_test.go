@@ -1,7 +1,8 @@
 package httpx_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -55,7 +56,10 @@ func TestServerOptionsDefaultsAndValidation(t *testing.T) {
 			t.Fatalf("default Validate() error = %v, want nil", err)
 		}
 
-		raw, err := json.Marshal(opts)
+		durationMarshaler := json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+			return enc.WriteToken(jsontext.String(d.String()))
+		}))
+		raw, err := json.Marshal(opts, durationMarshaler)
 		if err != nil {
 			t.Fatalf("json.Marshal(opts) failed: %v", err)
 		}

@@ -250,7 +250,8 @@ git config core.hooksPath .githooks
 常用本地检查命令：
 
 ```bash
-# 静态检查（与 CI 保持一致，要求 golangci-lint v2）
+# 格式化检查与静态检查（与 CI 保持一致，要求 golangci-lint v2）
+golangci-lint fmt --diff ./...
 golangci-lint run ./...
 
 # 全量竞态测试与覆盖率统计

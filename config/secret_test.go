@@ -3,7 +3,7 @@ package config_test
 import (
 	"bytes"
 	"encoding"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"

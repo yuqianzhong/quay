@@ -53,6 +53,11 @@ jobs:
           working-directory: migrate/mysqltest
           skip-cache: true
 
+      - name: Format check
+        run: |
+          golangci-lint config verify
+          golangci-lint fmt --diff ./...
+
       - name: Vet
         run: |
           go vet ./...

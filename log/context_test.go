@@ -3,7 +3,7 @@ package log_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"log/slog"
 	"strings"
 	"sync"
