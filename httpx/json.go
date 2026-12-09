@@ -117,7 +117,6 @@ func classifyDecodeError(err error) error {
 		if field := jsonFieldPath(semErr.JSONPointer); field != "" {
 			return ErrInvalidBody.Wrapf(err, "invalid value for field %s", field)
 		}
-		return ErrInvalidBody.WithMessage("invalid JSON request body").Wrap(err)
 	}
 	return ErrInvalidBody.WithMessage("invalid JSON request body").Wrap(err)
 }

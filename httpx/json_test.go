@@ -390,37 +390,28 @@ func TestDecodeJSON(t *testing.T) {
 	t.Run("ServerBugsAndContextErrorsAreNotConvertedToInvalidArgument", func(t *testing.T) {
 		t.Parallel()
 
-		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a"}`))
 		var nonPtr createOrderReq
-		err := httpx.DecodeJSON(req, nonPtr)
-		if _, ok := errors.AsType[*json.SemanticError](err); !ok {
-			t.Fatalf("non-pointer dst error = %T (%v), want *json.SemanticError", err, err)
-		}
-		if _, ok := errs.From(err); ok {
-			t.Fatalf("non-pointer dst should not be converted to business error, got %v", err)
-		}
-
-		nilPtrReq := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a"}`))
 		var nilPtr *createOrderReq
-		err = httpx.DecodeJSON(nilPtrReq, nilPtr)
-		if _, ok := errors.AsType[*json.SemanticError](err); !ok {
-			t.Fatalf("typed nil dst error = %T (%v), want *json.SemanticError", err, err)
-		}
-		if _, ok := errs.From(err); ok {
-			t.Fatalf("typed nil dst should not be converted to business error, got %v", err)
-		}
-
-		nilAnyReq := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a"}`))
-		err = httpx.DecodeJSON(nilAnyReq, nil)
-		if _, ok := errors.AsType[*json.SemanticError](err); !ok {
-			t.Fatalf("nil dst error = %T (%v), want *json.SemanticError", err, err)
-		}
-		if _, ok := errs.From(err); ok {
-			t.Fatalf("nil dst should not be converted to business error, got %v", err)
+		for _, tc := range []struct {
+			name string
+			dst  any
+		}{
+			{name: "non-pointer", dst: nonPtr},
+			{name: "typed-nil", dst: nilPtr},
+			{name: "untyped-nil", dst: nil},
+		} {
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"a"}`))
+			err := httpx.DecodeJSON(req, tc.dst)
+			if _, ok := errors.AsType[*json.SemanticError](err); !ok {
+				t.Fatalf("%s dst error = %T (%v), want *json.SemanticError", tc.name, err, err)
+			}
+			if _, ok := errs.From(err); ok {
+				t.Fatalf("%s dst should not be converted to business error, got %v", tc.name, err)
+			}
 		}
 
 		canceledReq := httptest.NewRequest(http.MethodPost, "/", errReader{err: context.Canceled})
-		err = httpx.DecodeJSON(canceledReq, &nonPtr)
+		err := httpx.DecodeJSON(canceledReq, &nonPtr)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled reader error = %v, want context.Canceled", err)
 		}

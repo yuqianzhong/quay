@@ -82,8 +82,12 @@ if [[ ${#staged_go_files[@]} -gt 0 ]]; then
   unformatted=()
   for file in "${staged_go_files[@]}"; do
     git show ":$file" >"$tmp_dir/staged.go"
+    if ! gofmt -e "$tmp_dir/staged.go" >/dev/null; then
+      echo "[pre-commit] 暂存文件 $file 存在 Go 语法错误（请检查暂存内容）。" >&2
+      exit 1
+    fi
     if ! "$golangci_bin" fmt --stdin <"$tmp_dir/staged.go" >"$tmp_dir/formatted.go"; then
-      echo "[pre-commit] 暂存文件 $file 无法通过 golangci-lint fmt 解析（请检查暂存内容语法）。" >&2
+      echo "[pre-commit] 暂存文件 $file 无法通过 golangci-lint fmt 处理（请检查暂存内容）。" >&2
       exit 1
     fi
     if ! cmp -s "$tmp_dir/staged.go" "$tmp_dir/formatted.go"; then
