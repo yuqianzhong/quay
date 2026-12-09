@@ -50,10 +50,11 @@ git config core.hooksPath .githooks
 
 当暂存区包含 `.go`、`go.mod`/`go.sum` 或 `.golangci.yml` 变更时，提交前将严格依次执行：
 
-1. 暂存 `.go` 文件的 `gofmt -s` 格式检查
-2. `golangci-lint` v2 配置校验与全模块静态检查（强制要求本机安装 v2，缺失或为 v1 时阻止提交；CI 锁定版本 `v2.15.0`）
-3. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的 `go vet ./...`
-4. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的全量竞态单元测试 `go test -race -count=1 ./...`
+1. `golangci-lint` v2 配置校验（强制要求本机安装 v2，缺失或为 v1 时阻止提交；CI 锁定版本 `v2.15.0`）
+2. 暂存与工作区 `.go` 文件的 `gofmt` + `gci` 格式与 import 分组检查（`golangci-lint fmt --stdin` 与 `golangci-lint fmt --diff ./...`）
+3. 全模块 `golangci-lint run ./...` 静态检查
+4. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的 `go vet ./...`
+5. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的全量竞态单元测试 `go test -race -count=1 ./...`
 
 如需安装与 CI 一致的 `golangci-lint` v2：
 

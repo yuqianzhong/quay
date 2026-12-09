@@ -47,26 +47,6 @@ if [[ "$needs_go_check" != "true" ]]; then
   exit 0
 fi
 
-if [[ ${#staged_go_files[@]} -gt 0 ]]; then
-  echo "[pre-commit] 检查暂存 Go 文件格式 (gofmt -s)..."
-  unformatted=()
-  for file in "${staged_go_files[@]}"; do
-    if ! fmt_out="$(git show ":$file" | gofmt -s -l)"; then
-      echo "[pre-commit] 暂存文件 $file 无法通过 gofmt -s 解析（请检查暂存内容语法）。" >&2
-      exit 1
-    fi
-    if [[ -n "$fmt_out" ]]; then
-      unformatted+=("$file")
-    fi
-  done
-  if [[ ${#unformatted[@]} -gt 0 ]]; then
-    echo "[pre-commit] 以下暂存文件未按 gofmt -s 格式化：" >&2
-    printf '%s\n' "${unformatted[@]}" >&2
-    echo "[pre-commit] 请先执行 gofmt -s -w 或 golangci-lint fmt ./... 后重新暂存。" >&2
-    exit 1
-  fi
-fi
-
 golangci_bin=""
 if command -v golangci-lint >/dev/null 2>&1; then
   golangci_bin="$(command -v golangci-lint)"
@@ -94,6 +74,32 @@ fi
 
 echo "[pre-commit] 校验 .golangci.yml 配置..."
 "$golangci_bin" config verify
+
+if [[ ${#staged_go_files[@]} -gt 0 ]]; then
+  echo "[pre-commit] 检查暂存 Go 文件格式与 import 分组 (gofmt + gci)..."
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "$tmp_dir"' EXIT
+  unformatted=()
+  for file in "${staged_go_files[@]}"; do
+    git show ":$file" >"$tmp_dir/staged.go"
+    if ! "$golangci_bin" fmt --stdin <"$tmp_dir/staged.go" >"$tmp_dir/formatted.go"; then
+      echo "[pre-commit] 暂存文件 $file 无法通过 golangci-lint fmt 解析（请检查暂存内容语法）。" >&2
+      exit 1
+    fi
+    if ! cmp -s "$tmp_dir/staged.go" "$tmp_dir/formatted.go"; then
+      unformatted+=("$file")
+    fi
+  done
+  if [[ ${#unformatted[@]} -gt 0 ]]; then
+    echo "[pre-commit] 以下暂存文件未按 gofmt + gci 格式化：" >&2
+    printf '%s\n' "${unformatted[@]}" >&2
+    echo "[pre-commit] 请先执行 golangci-lint fmt ./... 后重新暂存。" >&2
+    exit 1
+  fi
+fi
+
+echo "[pre-commit] 检查工作区 Go 文件格式与 import 分组 (golangci-lint fmt --diff)..."
+"$golangci_bin" fmt --diff ./...
 
 for mod in "${modules[@]}"; do
   echo "[pre-commit] golangci-lint ($mod)..."

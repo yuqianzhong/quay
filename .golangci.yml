@@ -8,6 +8,7 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - depguard
     - durationcheck
     - errname
     - errorlint
@@ -29,6 +30,14 @@ linters:
     - unparam
     - usetesting
   settings:
+    depguard:
+      rules:
+        legacy-stdlib:
+          deny:
+            - pkg: encoding/json$
+              desc: "use encoding/json/v2 or encoding/json/jsontext instead of legacy encoding/json"
+            - pkg: math/rand$
+              desc: "use math/rand/v2 instead of legacy math/rand"
     errorlint:
       errorf: true
       asserts: true
@@ -97,13 +106,16 @@ linters:
 formatters:
   enable:
     - gofmt
-    - goimports
+    - gci
   settings:
     gofmt:
       simplify: true
-    goimports:
-      local-prefixes:
-        - github.com/yuqianzhong/quay
+    gci:
+      custom-order: true
+      sections:
+        - standard
+        - default
+        - prefix(github.com/yuqianzhong/quay)
 
 issues:
   max-issues-per-linter: 0

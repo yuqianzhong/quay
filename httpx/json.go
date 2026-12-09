@@ -1,12 +1,15 @@
 package httpx
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/yuqianzhong/quay/errs"
 )
@@ -44,21 +47,21 @@ func WriteJSON(w http.ResponseWriter, status int, v any) error {
 		return nil
 	}
 
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(v); err != nil {
+	data, err := json.Marshal(v)
+	if err != nil {
 		return err
 	}
 
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
-	_, err := w.Write(buf.Bytes())
+	_, err = w.Write(data)
 	return err
 }
 
 // DecodeJSON 从请求体解码单个 JSON 值到 dst 中。
 // 默认限制请求体大小为 DefaultMaxBodyBytes（1MiB），可通过 WithMaxBodyBytes 覆写。
-// 空请求体、语法错误、类型不匹配、多余尾随数据与超限请求体均会被转换为
-// InvalidArgument 业务错误；服务端参数错误（如非指针 dst）与上下文取消/超时错误原样透传。
+// 空请求体、语法错误、重复键、类型不匹配、多余尾随数据与超限请求体均会被转换为
+// InvalidArgument 业务错误；服务端参数错误（如非指针或 nil 的 dst）与上下文取消/超时错误原样透传。
 func DecodeJSON(r *http.Request, dst any, opts ...DecodeOption) error {
 	if r == nil || r.Body == nil {
 		return ErrInvalidBody.WithMessage("request body must not be empty")
@@ -74,14 +77,16 @@ func DecodeJSON(r *http.Request, dst any, opts ...DecodeOption) error {
 	}
 
 	limited := http.MaxBytesReader(nil, r.Body, cfg.maxBodyBytes)
-	dec := json.NewDecoder(limited)
+	dec := jsontext.NewDecoder(limited)
 
-	if err := dec.Decode(dst); err != nil {
+	if err := json.UnmarshalDecode(dec, dst); err != nil {
+		if isInvalidDecodeTarget(dst) {
+			return err
+		}
 		return classifyDecodeError(err)
 	}
 
-	var extra struct{}
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return ErrInvalidBody.WithMessage("request body must contain a single JSON value")
 		}
@@ -90,10 +95,12 @@ func DecodeJSON(r *http.Request, dst any, opts ...DecodeOption) error {
 	return nil
 }
 
+func isInvalidDecodeTarget(dst any) bool {
+	rv := reflect.ValueOf(dst)
+	return !rv.IsValid() || rv.Kind() != reflect.Pointer || rv.IsNil()
+}
+
 func classifyDecodeError(err error) error {
-	if _, ok := errors.AsType[*json.InvalidUnmarshalError](err); ok {
-		return err
-	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -106,11 +113,18 @@ func classifyDecodeError(err error) error {
 	if errors.Is(err, io.EOF) {
 		return ErrInvalidBody.WithMessage("request body must not be empty").Wrap(err)
 	}
-	if typeErr, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-		if typeErr.Field != "" {
-			return ErrInvalidBody.Wrapf(err, "invalid value for field %s", typeErr.Field)
+	if semErr, ok := errors.AsType[*json.SemanticError](err); ok {
+		if field := jsonFieldPath(semErr.JSONPointer); field != "" {
+			return ErrInvalidBody.Wrapf(err, "invalid value for field %s", field)
 		}
 		return ErrInvalidBody.WithMessage("invalid JSON request body").Wrap(err)
 	}
 	return ErrInvalidBody.WithMessage("invalid JSON request body").Wrap(err)
+}
+
+func jsonFieldPath(ptr jsontext.Pointer) string {
+	if ptr == "" {
+		return ""
+	}
+	return strings.Join(slices.Collect(ptr.Tokens()), ".")
 }
