@@ -2,6 +2,7 @@ package errs_test
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -691,9 +692,7 @@ func TestSlogLogValuerStructuredDiagnostics(t *testing.T) {
 		}
 		for _, attr := range bizErr.LogValue().Group() {
 			if attr.Key == "params" {
-				if params, ok := attr.Value.Any().(map[string]any); ok {
-					params["max_mb"] = 0
-				}
+				clear(attr.Value.Any().(jsontext.Value))
 			}
 		}
 		if bizErr.Params()["max_mb"] != 100 {

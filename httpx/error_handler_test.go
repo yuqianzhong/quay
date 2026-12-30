@@ -1,6 +1,7 @@
 package httpx_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -184,6 +185,35 @@ func TestErrorResponseParams(t *testing.T) {
 				t.Fatalf("error response = %#v, want %#v", raw, want)
 			}
 		})
+	}
+}
+
+func TestWriteErrorPreservesZeroQuotaInResponseAndJSONLog(t *testing.T) {
+	t.Parallel()
+
+	type quota struct {
+		Left int `json:"left,omitempty"`
+	}
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
+	tpl := errs.New("ai.insufficient_credits", errs.PreconditionFailed, "insufficient credits")
+	rec := httptest.NewRecorder()
+	eh.WriteError(rec, httptest.NewRequest(http.MethodPost, "/generate", nil), tpl.WithParams(map[string]any{"quota": quota{}}))
+
+	var body httpx.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Err httpx.ErrorResponse `json:"err"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"quota": map[string]any{"left": float64(0)}}
+	if !reflect.DeepEqual(body.Params, want) || !reflect.DeepEqual(record.Err.Params, want) {
+		t.Fatalf("response params = %#v, log params = %#v, want %#v", body.Params, record.Err.Params, want)
 	}
 }
 

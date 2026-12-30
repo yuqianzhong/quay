@@ -1,6 +1,8 @@
 package errs
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -106,6 +108,7 @@ func (e *Error) As(target any) bool {
 
 // LogValue 实现 slog.LogValuer，输出结构化诊断属性
 // （code、kind、message，以及可选的 params、cause 和 stack）。
+// params 使用独立的 [jsontext.Value]，编码失败时省略。
 func (e *Error) LogValue() slog.Value {
 	if e == nil {
 		return slog.Value{}
@@ -117,7 +120,9 @@ func (e *Error) LogValue() slog.Value {
 		slog.String("message", e.message),
 	)
 	if len(e.params) > 0 {
-		attrs = append(attrs, slog.Any("params", e.Params()))
+		if data, err := json.Marshal(e.Params()); err == nil {
+			attrs = append(attrs, slog.Any("params", jsontext.Value(data)))
+		}
 	}
 	if e.cause != nil {
 		attrs = append(attrs, slog.String("cause", e.cause.Error()))
