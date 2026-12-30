@@ -22,14 +22,14 @@ func TestRecovererMiddleware(t *testing.T) {
 	t.Run("PanicBeforeHeaderWrittenReturnsSafe500AndLogsErrorWithStack", func(t *testing.T) {
 		t.Parallel()
 
-		errBizNotFound := errs.New(100404, errs.NotFound, "should not expose on panic")
+		errBizNotFound := errs.New("order.not_found", errs.NotFound, "should not expose on panic")
 		cases := []struct {
 			name       string
 			panicValue any
 			wantSubstr string
 		}{
 			{name: "StringPanic", panicValue: "secret-db-password-crash", wantSubstr: "secret-db-password-crash"},
-			{name: "BusinessErrorPanic", panicValue: errBizNotFound, wantSubstr: "100404"},
+			{name: "BusinessErrorPanic", panicValue: errBizNotFound, wantSubstr: "order.not_found"},
 			{name: "ContextCanceledPanic", panicValue: context.Canceled, wantSubstr: "context canceled"},
 		}
 
@@ -100,7 +100,7 @@ func TestRecovererMiddleware(t *testing.T) {
 	t.Run("CustomErrorHandlerFallbackTemplateUsedOnPanic", func(t *testing.T) {
 		t.Parallel()
 
-		customInternal := errs.New(900500, errs.Internal, "custom safe 500")
+		customInternal := errs.New("custom.internal_error", errs.Internal, "custom safe 500")
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(
 			httpx.WithLogger(logger),
@@ -126,8 +126,8 @@ func TestRecovererMiddleware(t *testing.T) {
 		if resp.StatusCode != http.StatusInternalServerError {
 			t.Fatalf("status = %d, want 500", resp.StatusCode)
 		}
-		if errResp.Code != 900500 || errResp.Message != "custom safe 500" {
-			t.Fatalf("errResp = %+v, want {Code:900500 Message:custom safe 500}", errResp)
+		if errResp.Code != "custom.internal_error" || errResp.Message != "custom safe 500" {
+			t.Fatalf("errResp = %+v, want {Code:custom.internal_error Message:custom safe 500}", errResp)
 		}
 		if entries := mem.Entries(); len(entries) != 1 || entries[0].Level != slog.LevelError {
 			t.Fatalf("entries = %+v, want 1 Error log", entries)
@@ -141,7 +141,7 @@ func TestRecovererMiddleware(t *testing.T) {
 			name       string
 			ehOpts     []httpx.ErrorOption
 			wantStatus int
-			wantCode   int
+			wantCode   string
 			wantMsg    string
 		}{
 			{
@@ -156,20 +156,20 @@ func TestRecovererMiddleware(t *testing.T) {
 			{
 				name: "WithFallbackTemplateUsingNonInternalKind",
 				ehOpts: []httpx.ErrorOption{
-					httpx.WithFallbackTemplate(errs.New(900503, errs.Unavailable, "service temporarily unavailable")),
+					httpx.WithFallbackTemplate(errs.New("custom.unavailable", errs.Unavailable, "service temporarily unavailable")),
 				},
 				wantStatus: http.StatusServiceUnavailable,
-				wantCode:   900503,
+				wantCode:   "custom.unavailable",
 				wantMsg:    "service temporarily unavailable",
 			},
 			{
 				name: "WithFallbackTemplateAndCustomStatusOverride",
 				ehOpts: []httpx.ErrorOption{
-					httpx.WithFallbackTemplate(errs.New(900502, errs.Unavailable, "gateway failure")),
+					httpx.WithFallbackTemplate(errs.New("custom.gateway_failure", errs.Unavailable, "gateway failure")),
 					httpx.WithStatusCode(errs.Unavailable, http.StatusBadGateway),
 				},
 				wantStatus: http.StatusBadGateway,
-				wantCode:   900502,
+				wantCode:   "custom.gateway_failure",
 				wantMsg:    "gateway failure",
 			},
 		}
@@ -204,7 +204,7 @@ func TestRecovererMiddleware(t *testing.T) {
 					t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
 				}
 				if errResp.Code != tc.wantCode || errResp.Message != tc.wantMsg {
-					t.Fatalf("errResp = %+v, want {Code:%d Message:%q}", errResp, tc.wantCode, tc.wantMsg)
+					t.Fatalf("errResp = %+v, want {Code:%q Message:%q}", errResp, tc.wantCode, tc.wantMsg)
 				}
 				entries := mem.Entries()
 				if len(entries) != 1 || entries[0].Level != slog.LevelError {

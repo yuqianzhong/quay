@@ -115,12 +115,12 @@ curl -i http://127.0.0.1:8080/api/v1/notes
 # 4. 查询单条笔记（未传 X-Request-ID 时自动生成并写入响应头与访问/业务日志）
 curl -i http://127.0.0.1:8080/api/v1/notes/1
 
-# 5. 标题重复冲突（409 Conflict + 统一错误响应 {"code":40901,"message":...}）
+# 5. 标题重复冲突（409 Conflict + 统一错误响应 {"code":"note.duplicate_title","message":"note title already exists"}）
 curl -i -X POST http://127.0.0.1:8080/api/v1/notes \
   -H "Content-Type: application/json" \
   -d '{"title":"Hello Quay","body":"Duplicate title"}'
 
-# 6. 查询不存在的记录（404 Not Found + 统一错误响应 {"code":40401,"message":...}）
+# 6. 查询不存在的记录（404 Not Found + 统一错误响应 {"code":"note.not_found","message":"note not found"}）
 curl -i http://127.0.0.1:8080/api/v1/notes/9999
 ```
 

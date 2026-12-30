@@ -180,7 +180,7 @@ import (
 	"github.com/yuqianzhong/quay/errs"
 )
 
-var errItemMissing = errs.New(40401, errs.NotFound, "item not found")
+var errItemMissing = errs.New("item.not_found", errs.NotFound, "item not found")
 
 func main() {
 	wrapped := fmt.Errorf("lookup: %w", errItemMissing.Wrap(errors.New("row absent")))
@@ -189,11 +189,11 @@ func main() {
 		os.Exit(1)
 	}
 	bizErr, ok := errs.From(wrapped)
-	if !ok || bizErr.Code() != 40401 || bizErr.Kind() != errs.NotFound {
+	if !ok || bizErr.Code() != "item.not_found" || bizErr.Kind() != errs.NotFound {
 		fmt.Fprintln(os.Stderr, "errs.From mismatch")
 		os.Exit(1)
 	}
-	fmt.Printf("code=%d kind=%s msg=%s\n", bizErr.Code(), bizErr.Kind(), bizErr.Message())
+	fmt.Printf("code=%s kind=%s msg=%s\n", bizErr.Code(), bizErr.Kind(), bizErr.Message())
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(mainSrc), 0o600); err != nil {
@@ -203,7 +203,7 @@ func main() {
 	assertCleanDeps(t, dir, "example.com/standalone-errs", "github.com/yuqianzhong/quay/errs")
 
 	output := strings.TrimSpace(runGoCommand(t, dir, "run", "."))
-	want := "code=40401 kind=not_found msg=item not found"
+	want := "code=item.not_found kind=not_found msg=item not found"
 	if output != want {
 		t.Fatalf("standalone errs output = %q, want %q", output, want)
 	}

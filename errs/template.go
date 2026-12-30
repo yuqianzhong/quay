@@ -3,22 +3,26 @@ package errs
 import (
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 )
 
-// Template 表示不可变、可在包级并发安全复用的错误模板，包含稳定的业务数字码、
+var businessCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+
+// Template 表示不可变、可在包级并发安全复用的错误模板，包含稳定的业务错误码、
 // 与传输协议无关的错误类别以及默认可公开消息。
 type Template struct {
-	code    int
+	code    string
 	kind    Kind
 	message string
 }
 
-// New 创建一个不可变的错误模板 Template。如果业务数字码非正数，
-// 或错误类别不是内置 Kind 值之一，会立即 panic。
-func New(code int, kind Kind, message string) *Template {
-	if code <= 0 {
-		panic(fmt.Sprintf("errs: business code must be positive, got %d", code))
+// New 创建不可变的错误模板。业务错误码采用 domain.error_name 格式，
+// 两段均以小写英文字母开头，后续只允许小写英文字母、数字和下划线。
+// 业务错误码格式无效或错误类别未定义时立即 panic。
+func New(code string, kind Kind, message string) *Template {
+	if !businessCodePattern.MatchString(code) {
+		panic(fmt.Sprintf("errs: invalid business code %q, want domain.error_name", code))
 	}
 	if !kind.Valid() {
 		panic(fmt.Sprintf("errs: undefined error kind %d", kind))
@@ -30,10 +34,10 @@ func New(code int, kind Kind, message string) *Template {
 	}
 }
 
-// Code 返回错误模板稳定的业务数字码。
-func (t *Template) Code() int {
+// Code 返回错误模板稳定的业务错误码。
+func (t *Template) Code() string {
 	if t == nil {
-		return 0
+		return ""
 	}
 	return t.code
 }
@@ -62,7 +66,7 @@ func (t *Template) Error() string {
 	return formatErrorSummary(t.code, t.kind, t.message, nil)
 }
 
-// Is 报告 target 是否与 t 具有相同的业务数字码。
+// Is 报告 target 是否与 t 具有相同的业务错误码。
 func (t *Template) Is(target error) bool {
 	if t == nil || target == nil {
 		return false
@@ -88,13 +92,13 @@ func (t *Template) LogValue() slog.Value {
 		return slog.Value{}
 	}
 	return slog.GroupValue(
-		slog.Int("code", t.code),
+		slog.String("code", t.code),
 		slog.String("kind", t.kind.String()),
 		slog.String("message", t.message),
 	)
 }
 
-func matchBusinessCode(code int, target error) bool {
+func matchBusinessCode(code string, target error) bool {
 	switch v := target.(type) {
 	case *Template:
 		return v != nil && code == v.code
@@ -134,6 +138,11 @@ func (t *Template) WithMessagef(format string, args ...any) *Error {
 	return t.derive(fmt.Sprintf(format, args...), nil, "")
 }
 
+// WithParams 从错误模板派生一个携带可公开插值参数的业务错误 [Error]。
+func (t *Template) WithParams(params map[string]any) *Error {
+	return t.New().WithParams(params)
+}
+
 // Wrap 从错误模板派生一个包装 err 作为底层原始错误的业务错误 Error。
 // 传入 nil 时仍会返回底层原始错误为 nil 的有效非 nil *Error。
 func (t *Template) Wrap(err error) *Error {
@@ -162,10 +171,10 @@ func (t *Template) WrapWithStack(err error) *Error {
 	return t.derive(t.Message(), err, stack)
 }
 
-func formatErrorSummary(code int, kind Kind, message string, cause error) string {
+func formatErrorSummary(code string, kind Kind, message string, cause error) string {
 	msg := singleLine(message)
 	var b strings.Builder
-	fmt.Fprintf(&b, "[%d %s]", code, kind)
+	fmt.Fprintf(&b, "[%s %s]", code, kind)
 	if msg != "" {
 		b.WriteByte(' ')
 		b.WriteString(msg)

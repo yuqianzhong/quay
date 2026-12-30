@@ -262,7 +262,7 @@ func TestHTTPServiceWrappedAndJoinedBusinessErrorMapping(t *testing.T) {
 		t.Fatalf("decode 404 body: %v", err)
 	}
 	if nfErr.Code != httpservice.ErrNoteNotFound.Code() {
-		t.Fatalf("404 code = %d, want %d", nfErr.Code, httpservice.ErrNoteNotFound.Code())
+		t.Fatalf("404 code = %q, want %q", nfErr.Code, httpservice.ErrNoteNotFound.Code())
 	}
 
 	invalidResp, err := client.Post(ts.baseURL+"/api/v1/notes", "application/json", bytes.NewBufferString(`{"title":"","body":""}`))
@@ -279,7 +279,7 @@ func TestHTTPServiceWrappedAndJoinedBusinessErrorMapping(t *testing.T) {
 		t.Fatalf("decode 400 body: %v", err)
 	}
 	if invErr.Code != httpservice.ErrInvalidNote.Code() {
-		t.Fatalf("400 code = %d, want %d", invErr.Code, httpservice.ErrInvalidNote.Code())
+		t.Fatalf("400 code = %q, want %q", invErr.Code, httpservice.ErrInvalidNote.Code())
 	}
 
 	joinedResp, err := client.Get(ts.baseURL + "/test/joined-multi")
@@ -296,7 +296,7 @@ func TestHTTPServiceWrappedAndJoinedBusinessErrorMapping(t *testing.T) {
 		t.Fatalf("decode 409 body: %v", err)
 	}
 	if joinErr.Code != httpservice.ErrDuplicateTitle.Code() {
-		t.Fatalf("409 code = %d, want %d", joinErr.Code, httpservice.ErrDuplicateTitle.Code())
+		t.Fatalf("409 code = %q, want %q", joinErr.Code, httpservice.ErrDuplicateTitle.Code())
 	}
 }
 

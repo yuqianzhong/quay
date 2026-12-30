@@ -14,15 +14,16 @@ import (
 const HeaderRequestID = "X-Request-ID"
 
 // ErrInternal 是未知错误兜底响应使用的默认 500 错误模板。
-var ErrInternal = errs.New(http.StatusInternalServerError, errs.Internal, "internal server error")
+var ErrInternal = errs.New("common.internal_error", errs.Internal, "internal server error")
 
 // ErrDeadlineExceeded 是未包装的 context.DeadlineExceeded 映射使用的默认 504 错误模板。
-var ErrDeadlineExceeded = errs.New(http.StatusGatewayTimeout, errs.DeadlineExceeded, "request timeout")
+var ErrDeadlineExceeded = errs.New("common.deadline_exceeded", errs.DeadlineExceeded, "request timeout")
 
-// ErrorResponse 表示 httpx 错误响应的统一 JSON 结构。
+// ErrorResponse 包含业务错误码、可公开消息和可选的客户端插值参数。
 type ErrorResponse struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Params  map[string]any `json:"params,omitempty"`
 }
 
 // HandlerFunc 是返回 error 的可选 HTTP 处理器函数类型，可通过 Handle 适配为标准 http.HandlerFunc。
@@ -136,8 +137,8 @@ func (h *ErrorHandler) Handle(fn HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// WriteError 将 err 映射为统一的 JSON 错误响应（{"code", "message"}）并写入 X-Request-ID 响应头，
-// 同时按状态码分级记录服务端诊断日志。
+// WriteError 将 err 映射为统一的 JSON 错误响应 [ErrorResponse] 并写入 X-Request-ID 响应头，
+// 同时按状态码分级记录服务端诊断日志。插值参数无法编码为 JSON 时省略 params。
 // 若 err 为 nil 则不执行任何操作；遇到 http.ErrAbortHandler 直接重新 panic 放行；
 // 当 w 经由 [WrapResponseWriter]（或 [NewServer]、[DefaultMiddlewares]、[AccessLog]、
 // [Recoverer]、[Handle] 自动注入的 [ResponseWriter]）从首次写入前开始跟踪且响应头已写出时，
@@ -173,10 +174,7 @@ func (h *ErrorHandler) WriteError(w http.ResponseWriter, r *http.Request, err er
 		bizErr = h.resolveFallbackTemplate().WrapWithStack(err)
 		status := h.StatusCode(bizErr.Kind())
 		logger.LogAttrs(ctx, slog.LevelDebug, "http request canceled", requestLogAttrs(r, status, bizErr)...)
-		writeErrorJSON(w, reqID, status, ErrorResponse{
-			Code:    bizErr.Code(),
-			Message: bizErr.Message(),
-		})
+		writeErrorJSON(w, reqID, status, bizErr)
 		return
 	}
 
@@ -193,10 +191,7 @@ func (h *ErrorHandler) WriteError(w http.ResponseWriter, r *http.Request, err er
 	}
 
 	logger.LogAttrs(ctx, logLevelForStatus(status), "http request error", requestLogAttrs(r, status, bizErr)...)
-	writeErrorJSON(w, reqID, status, ErrorResponse{
-		Code:    bizErr.Code(),
-		Message: bizErr.Message(),
-	})
+	writeErrorJSON(w, reqID, status, bizErr)
 }
 
 func (h *ErrorHandler) logAfterHeaderWritten(
@@ -223,13 +218,22 @@ func (h *ErrorHandler) logAfterHeaderWritten(
 	logger.LogAttrs(ctx, slog.LevelError, "http error after response header written", requestLogAttrs(r, status, bizErr)...)
 }
 
-func writeErrorJSON(w http.ResponseWriter, reqID string, status int, body ErrorResponse) {
+func writeErrorJSON(w http.ResponseWriter, reqID string, status int, bizErr *errs.Error) {
 	if w == nil {
 		return
 	}
 	w.Header().Del("Content-Length")
 	w.Header().Set(HeaderRequestID, reqID)
-	_ = WriteJSON(w, status, body)
+	body := ErrorResponse{
+		Code:    bizErr.Code(),
+		Message: bizErr.Message(),
+		Params:  bizErr.Params(),
+	}
+	rw := WrapResponseWriter(w)
+	if err := WriteJSON(rw, status, body); err != nil && !rw.HeaderWritten() && len(body.Params) > 0 {
+		body.Params = nil
+		_ = WriteJSON(rw, status, body)
+	}
 }
 
 func (h *ErrorHandler) withFallbackLogger(logger *slog.Logger) *ErrorHandler {

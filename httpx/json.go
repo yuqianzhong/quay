@@ -20,7 +20,7 @@ const contentTypeJSON = "application/json; charset=utf-8"
 const DefaultMaxBodyBytes int64 = 1 << 20
 
 // ErrInvalidBody 是 DecodeJSON 在请求体非法或超出大小上限时使用的默认错误模板。
-var ErrInvalidBody = errs.New(http.StatusBadRequest, errs.InvalidArgument, "invalid request body")
+var ErrInvalidBody = errs.New("common.invalid_request_body", errs.InvalidArgument, "invalid request body")
 
 // DecodeOption 配置 DecodeJSON 的解码行为。
 type DecodeOption func(*decodeConfig)

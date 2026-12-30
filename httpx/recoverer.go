@@ -88,10 +88,7 @@ func Recoverer(opts ...RecovererOption) func(http.Handler) http.Handler {
 					"http panic recovered",
 					requestLogAttrs(r, status, bizErr)...,
 				)
-				writeErrorJSON(w, reqID, status, ErrorResponse{
-					Code:    bizErr.Code(),
-					Message: bizErr.Message(),
-				})
+				writeErrorJSON(w, reqID, status, bizErr)
 			}()
 
 			next.ServeHTTP(w, r)
