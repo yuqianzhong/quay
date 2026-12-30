@@ -44,6 +44,7 @@ func (e *Error) Message() string {
 }
 
 // Params 返回可公开的插值参数副本，未设置参数时返回 nil。
+// 若参数包含无法通过 JSON 无损还原的私有字段，该参数以 jsontext.Value 形式返回。
 func (e *Error) Params() map[string]any {
 	if e == nil {
 		return nil
@@ -161,18 +162,19 @@ func (e *Error) WithMessagef(format string, args ...any) *Error {
 
 // WithParams 返回合并可公开插值参数后的新 Error 副本，同名键以本次传入的值为准。
 // 参数应为可编码为 JSON 的数据，传入后可独立修改原映射及其嵌套的映射和切片。
+// 若本次参数包含循环引用，则忽略本次传入的参数。
 func (e *Error) WithParams(params map[string]any) *Error {
 	if e == nil {
 		panic("errs: nil error")
 	}
 	cp := *e
-	if len(params) > 0 {
-		cp.params = cloneParams(params)
+	if merged := cloneParams(params); merged != nil {
 		for k, v := range e.params {
-			if _, exists := cp.params[k]; !exists {
-				cp.params[k] = v
+			if _, exists := merged[k]; !exists {
+				merged[k] = v
 			}
 		}
+		cp.params = merged
 	}
 	return &cp
 }

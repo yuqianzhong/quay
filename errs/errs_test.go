@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"reflect"
 	"strings"
 	"sync"
@@ -252,6 +253,76 @@ func TestParamsPreserveTypedJSONValues(t *testing.T) {
 	got, ok := err.Params()["limit"].(limit)
 	if !ok || *got.Max != 100 || got.Names[0][0] != "image" {
 		t.Fatalf("limit = %#v, want 100 MB for image", got)
+	}
+}
+
+func TestParamsIsolatePrivateStorageAndMapKeys(t *testing.T) {
+	type details struct {
+		Names []string
+	}
+	type limits struct {
+		details
+		Max *big.Int
+	}
+	key := "images"
+	input := limits{Names: []string{"png"}, Max: big.NewInt(100)}
+	tpl := errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+	err := tpl.WithParams(map[string]any{"limits": map[*string]limits{&key: input}})
+	key = "changed"
+	input.Names[0] = "changed"
+	input.Max.SetInt64(10)
+
+	for range 2 {
+		got, ok := err.Params()["limits"].(map[*string]limits)
+		if !ok || len(got) != 1 {
+			t.Fatalf("unexpected limits: %#v", got)
+		}
+		for name, limit := range got {
+			if *name != "images" || limit.Names[0] != "png" || limit.Max.Int64() != 100 {
+				t.Fatalf("got %q, %v, %v, want images, [png], 100", *name, limit.Names, limit.Max)
+			}
+			*name = "modified"
+			limit.Names[0] = "modified"
+			limit.Max.SetInt64(50)
+		}
+	}
+}
+
+type publicLimit struct {
+	Unit string
+	max  []int
+}
+
+func (l publicLimit) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"unit": l.Unit, "max": l.max})
+}
+
+func TestParamsPreserveCustomJSONWithPrivateState(t *testing.T) {
+	limit := publicLimit{Unit: "MB", max: []int{100}}
+	tpl := errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+	err := tpl.WithParams(map[string]any{"limit": limit})
+	limit.max[0] = 0
+	data, marshalErr := json.Marshal(err.Params())
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got["limit"], map[string]any{"unit": "MB", "max": []any{float64(100)}}) {
+		t.Fatalf("params = %s", data)
+	}
+}
+
+func TestWithParamsRejectsCyclesBeforeLogging(t *testing.T) {
+	params := map[string]any{}
+	params["self"] = params
+	tpl := errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+	base := tpl.WithParams(map[string]any{"max_mb": 100})
+	got := base.WithParams(params).Params()
+	if len(got) != 1 || got["max_mb"] != 100 {
+		t.Fatal("cyclic params should be ignored without changing earlier params")
 	}
 }
 

@@ -91,11 +91,7 @@ func (t *Template) LogValue() slog.Value {
 	if t == nil {
 		return slog.Value{}
 	}
-	return slog.GroupValue(
-		slog.String("code", t.code),
-		slog.String("kind", t.kind.String()),
-		slog.String("message", t.message),
-	)
+	return t.New().LogValue()
 }
 
 func matchBusinessCode(code string, target error) bool {

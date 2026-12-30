@@ -187,7 +187,9 @@ func checkSize(sizeMB, maxMB int) error {
 {"code":"upload.too_large","message":"file too large","params":{"max_mb":100}}
 ```
 
-客户端可按 `code` 查找本地化文案，用 `params` 插值，缺少译文时显示 `message`。参数会同时写入响应和结构化日志，只传入可公开且能编码为 JSON 的数据。`WithParams` 每次返回新的业务错误，按顶层键合并，同名键以后一次为准。`Params()` 返回防御性副本。参数为空或无法编码时，响应省略 `params`。
+客户端可按 `code` 查找本地化文案，用 `params` 插值，缺少译文时显示 `message`。参数会同时写入响应和结构化日志，只传入可公开且能编码为 JSON 的数据。参数为空或无法编码时，响应省略 `params`。
+
+`WithParams` 每次返回新的业务错误，按顶层键合并，同名键以后一次为准。含有循环引用的参数无法用 JSON 表达，本次合并会被忽略。`Params()` 返回防御性副本。对于含私有字段且不能通过 JSON 无损还原的值，副本以 `jsontext.Value` 保留该参数的 JSON 表示。
 
 | 内置错误模板 | 业务错误码 | 默认 HTTP 状态码 |
 | --- | --- | --- |
