@@ -56,10 +56,11 @@ git config core.hooksPath .githooks
 4. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的 `go vet ./...`
 5. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的全量竞态单元测试 `go test -race -count=1 ./...`
 
-[`tools/go.mod`](../../tools/go.mod) 通过 `tool` 指令管理 `golangci-lint`，由 Dependabot 每周检查更新。CI 根据该模块中的版本下载官方二进制文件。在仓库根目录可直接运行以下命令检查根模块。
+[`tools/go.mod`](../../tools/go.mod) 通过 `tool` 指令管理 `golangci-lint` 和 `govulncheck`，由 Dependabot 每周检查更新。CI 按锁定版本下载 `golangci-lint` 官方二进制文件，Security 工作流通过 `go tool` 运行 `govulncheck`。在仓库根目录可直接运行以下命令检查根模块。
 
 ```bash
 go tool -modfile=tools/go.mod golangci-lint run ./...
+go tool -modfile=tools/go.mod govulncheck ./...
 ```
 
 ## 版本标签（Release Tags）

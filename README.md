@@ -284,7 +284,7 @@ results, err := migrator.Up(ctx)
 git config core.hooksPath .githooks
 ```
 
-本地钩子和 CI 共用 [`tools/go.mod`](tools/go.mod) 锁定的 `golangci-lint` 版本，无需全局安装。三个代码模块共用[同一份规则](.golangci.yml)，要求使用 `encoding/json/v2` 或 `encoding/json/jsontext` 处理 JSON、使用 `math/rand/v2` 生成伪随机数。
+[`tools/go.mod`](tools/go.mod) 统一锁定 `golangci-lint` 和 `govulncheck` 的版本，无需全局安装。三个代码模块共用[同一份 lint 规则](.golangci.yml)，要求使用 `encoding/json/v2` 或 `encoding/json/jsontext` 处理 JSON、使用 `math/rand/v2` 生成伪随机数。
 
 ```bash
 # 格式化检查与静态检查
