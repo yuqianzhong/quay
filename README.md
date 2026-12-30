@@ -36,7 +36,7 @@ Quay 提供 **结构化日志（`log`）**、**业务错误（`errs`）**、**HT
 
 - **按需组合，零框架锁定**：按职责拆分为五个顶层包；`log` 与 `errs` 零第三方依赖，可独立用于任意 Go 项目。
 - **拥抱标准库与原生生态**：基于 `log/slog`、`net/http`、原生 `chi.Router`、Koanf v2 与 Goose v3；不封装私有路由 DSL，不对成功响应强套统一信封（详见 [ADR 0002](docs/adr/0002-error-only-envelope-and-native-chi.md)）。
-- **协议无关的错误语义**：`errs` 定义 10 个内置**错误类别**（Error Kind）与稳定**业务数字码**，由 `httpx` 映射为默认 HTTP 状态码并支持按需覆写（详见 [ADR 0001](docs/adr/0001-protocol-agnostic-error-kind.md)）。
+- **协议无关的错误语义**：`errs` 用稳定的字符串**业务错误码**标识错误。由 `httpx` 将 10 个内置**错误类别**（Error Kind）映射为默认 HTTP 状态码，并支持按需覆写（详见 [ADR 0001](docs/adr/0001-protocol-agnostic-error-kind.md)）。
 - **Koanf 原生配置层**支持 YAML、环境变量、显式覆盖和自定义 Provider。环境变量以 `__` 分层并保留键名中的 `_`，启动时拒绝合并结果中的未知键。见 [ADR 0004](docs/adr/0004-native-koanf-env-and-snake-case.md)。
 - **生产安全默认值**：`httpx.Server` 内置读写与优雅关停超时、1MiB 请求头/请求体上限、默认屏蔽 `/healthz` 访问日志噪音，且不隐式接管进程信号。
 
@@ -111,7 +111,7 @@ import (
 	"github.com/yuqianzhong/quay/log"
 )
 
-var ErrGreetingNotFound = errs.New(40401, errs.NotFound, "greeting not found")
+var ErrGreetingNotFound = errs.New("greeting.not_found", errs.NotFound, "greeting not found")
 
 func main() {
 	logOpts := log.NewOptions()
@@ -158,7 +158,44 @@ func main() {
 }
 ```
 
-默认情况下，`httpx.Server` 会按固定顺序挂载 `RequestID → TrustedProxyIP → AccessLog → Recoverer` 中间件链，自动提供 `/healthz` 存活探针，并在 `eh.Handle` 返回错误时统一输出 `{"code": ..., "message": ...}` 与 `X-Request-ID` 响应头。
+默认情况下，`httpx.Server` 会按固定顺序挂载 `RequestID → TrustedProxyIP → AccessLog → Recoverer` 中间件链，自动提供 `/healthz` 存活探针。上例请求 `/api/v1/greetings/unknown` 会得到 HTTP 404、`X-Request-ID` 响应头和以下 JSON 正文。
+
+```json
+{"code":"greeting.not_found","message":"unknown recipient"}
+```
+
+#### 业务错误码与客户端插值
+
+从 v1.1 升级到 v1.2 时，Go 模块路径保持不变。`errs.New` 的首个参数、`Template.Code()`、`Error.Code()` 和 `httpx.ErrorResponse.Code` 均由 `int` 改为 `string`。调用方需要同步迁移错误模板和客户端的 JSON 解码逻辑。
+
+业务错误码须匹配 `^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`，否则 `errs.New` 会立即 panic。已发布的码是对外契约，新增错误时请使用新码。`errors.Is` 按完整的业务错误码匹配，`errs.From` 按深度优先顺序提取首个业务错误。
+
+```go
+var ErrTooLarge = errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+
+func checkSize(sizeMB, maxMB int) error {
+	if sizeMB > maxMB {
+		return ErrTooLarge.WithParams(map[string]any{"max_mb": maxMB})
+	}
+	return nil
+}
+```
+
+当处理器返回 `checkSize(120, 100)` 时，`httpx` 根据 `errs.InvalidArgument` 返回 HTTP 400。
+
+```json
+{"code":"upload.too_large","message":"file too large","params":{"max_mb":100}}
+```
+
+客户端可按 `code` 查找本地化文案，用 `params` 插值，缺少译文时显示 `message`。参数会同时写入响应和结构化日志，只传入可公开且能编码为 JSON 的数据。参数为空或无法编码时，响应省略 `params`。
+
+`WithParams` 每次返回新的业务错误，按顶层键合并，同名键以后一次为准。含有循环引用的参数无法用 JSON 表达，本次合并会被忽略。`Params()` 返回防御性副本。对于含私有字段且不能通过 JSON 无损还原的值，副本以 `jsontext.Value` 保留该参数的 JSON 表示。
+
+| 内置错误模板 | 业务错误码 | 默认 HTTP 状态码 |
+| --- | --- | --- |
+| `httpx.ErrInvalidBody` | `common.invalid_request_body` | 400 |
+| `httpx.ErrInternal` | `common.internal_error` | 500 |
+| `httpx.ErrDeadlineExceeded` | `common.deadline_exceeded` | 504 |
 
 ### 2. 分层配置加载与自动脱敏（`config`）
 
@@ -241,18 +278,22 @@ results, err := migrator.Up(ctx)
 
 ### 本地开发检查
 
-克隆仓库后，建议启用内置的零依赖 Git `pre-commit` 钩子：
+克隆仓库后，建议启用内置的 Git `pre-commit` 钩子。
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-常用本地检查命令：
+[`tools/go.mod`](tools/go.mod) 统一锁定 `golangci-lint` 和 `govulncheck` 的版本，无需全局安装。三个代码模块共用[同一份 lint 规则](.golangci.yml)，要求使用 `encoding/json/v2` 或 `encoding/json/jsontext` 处理 JSON、使用 `math/rand/v2` 生成伪随机数。
 
 ```bash
-# 格式化检查与静态检查（与 CI 保持一致，要求 golangci-lint v2）
-golangci-lint fmt --diff ./...
-golangci-lint run ./...
+# 格式化检查与静态检查
+golangci_bin="$(go -C tools tool -n golangci-lint)"
+"$golangci_bin" config verify
+"$golangci_bin" fmt --diff ./...
+"$golangci_bin" run ./...
+(cd examples/httpservice && "$golangci_bin" run ./...)
+(cd migrate/mysqltest && "$golangci_bin" run ./...)
 
 # 全量竞态测试与覆盖率统计
 go test -race -count=1 -cover ./...
@@ -265,8 +306,8 @@ go -C migrate/mysqltest test -race -count=1 ./...
 本仓库通过 GitHub 自动化能力保障代码质量与依赖健康：
 
 - **持续集成（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）**：在每次 PR 与合入 `main` 时运行 `golangci-lint` v2、`go vet`、全模块竞态测试，并生成覆盖率摘要上报至 Codecov。
-- **漏洞扫描（[`.github/workflows/security.yml`](.github/workflows/security.yml)）**：在依赖或代码变更及每周定时任务中运行官方 `govulncheck` 扫描全部 Go 模块。
-- **依赖自动升级（[`.github/dependabot.yml`](.github/dependabot.yml)）**：每周自动检查全部 Go 模块与 GitHub Actions 更新，并将次版本与补丁更新按分组提交 PR。
+- **[漏洞扫描](.github/workflows/security.yml)** 在依赖或代码变更后及每周定时运行 `govulncheck`，覆盖根模块、`examples/httpservice` 和 `migrate/mysqltest`。
+- **[依赖自动升级](.github/dependabot.yml)** 由 Dependabot 每周检查三个代码模块、独立工具模块 `tools` 和 GitHub Actions 的依赖更新，按组提交次版本与补丁更新 PR。
 - **发布说明自动分类（[`.github/release.yml`](.github/release.yml)）**：按标签自动归类 Release Notes。
 
 ## License

@@ -277,7 +277,7 @@ func TestMySQLStandaloneMigrateCommandLifecycleAndHTTPService(t *testing.T) {
 		t.Fatalf("decode duplicate error: %v", err)
 	}
 	if dupErr.Code != httpservice.ErrDuplicateTitle.Code() {
-		t.Fatalf("duplicate error code = %d, want %d", dupErr.Code, httpservice.ErrDuplicateTitle.Code())
+		t.Fatalf("duplicate error code = %q, want %q", dupErr.Code, httpservice.ErrDuplicateTitle.Code())
 	}
 
 	listResp, err := client.Get(ts.baseURL + "/api/v1/notes")

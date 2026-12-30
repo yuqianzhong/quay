@@ -6,6 +6,7 @@ updates:
       - "/"
       - "/examples/httpservice"
       - "/migrate/mysqltest"
+      - "/tools"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -1,27 +1,30 @@
 package errs
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 )
 
 // Error 表示从错误模板派生的单次请求或操作作用域的业务错误实例。
-// 它包含稳定的业务数字码、与传输协议无关的错误类别、安全的可公开消息、
-// 可选的底层原始错误以及可选的显式采集堆栈。
+// 它包含稳定的业务错误码、与传输协议无关的错误类别、安全的可公开消息、
+// 可选的插值参数、底层原始错误和显式采集的堆栈。
 type Error struct {
 	template *Template
-	code     int
+	code     string
 	kind     Kind
 	message  string
+	params   map[string]any
 	cause    error
 	stack    string
 }
 
-// Code 返回稳定的业务数字码。
-func (e *Error) Code() int {
+// Code 返回稳定的业务错误码。
+func (e *Error) Code() string {
 	if e == nil {
-		return 0
+		return ""
 	}
 	return e.code
 }
@@ -40,6 +43,15 @@ func (e *Error) Message() string {
 		return ""
 	}
 	return e.message
+}
+
+// Params 返回可公开的插值参数副本，未设置参数时返回 nil。
+// 若参数包含无法通过 JSON 无损还原的私有字段，该参数以 jsontext.Value 形式返回。
+func (e *Error) Params() map[string]any {
+	if e == nil {
+		return nil
+	}
+	return cloneParams(e.params)
 }
 
 // Cause 返回该业务错误包装的底层原始错误（如有）。
@@ -74,7 +86,7 @@ func (e *Error) Unwrap() error {
 	return e.cause
 }
 
-// Is 报告 target 是否与 e 具有相同的业务数字码。
+// Is 报告 target 是否与 e 具有相同的业务错误码。
 func (e *Error) Is(target error) bool {
 	if e == nil || target == nil {
 		return false
@@ -95,17 +107,23 @@ func (e *Error) As(target any) bool {
 }
 
 // LogValue 实现 slog.LogValuer，输出结构化诊断属性
-// （code、kind、message，以及可选的 cause 和 stack）。
+// （code、kind、message，以及可选的 params、cause 和 stack）。
+// params 使用独立的 [jsontext.Value]，编码失败时省略。
 func (e *Error) LogValue() slog.Value {
 	if e == nil {
 		return slog.Value{}
 	}
-	attrs := make([]slog.Attr, 0, 5)
+	attrs := make([]slog.Attr, 0, 6)
 	attrs = append(attrs,
-		slog.Int("code", e.code),
+		slog.String("code", e.code),
 		slog.String("kind", e.kind.String()),
 		slog.String("message", e.message),
 	)
+	if len(e.params) > 0 {
+		if data, err := json.Marshal(e.Params()); err == nil {
+			attrs = append(attrs, slog.Any("params", jsontext.Value(data)))
+		}
+	}
 	if e.cause != nil {
 		attrs = append(attrs, slog.String("cause", e.cause.Error()))
 	}
@@ -144,6 +162,25 @@ func (e *Error) WithMessagef(format string, args ...any) *Error {
 	}
 	cp := *e
 	cp.message = fmt.Sprintf(format, args...)
+	return &cp
+}
+
+// WithParams 返回合并可公开插值参数后的新 Error 副本，同名键以本次传入的值为准。
+// 参数应为可编码为 JSON 的数据，传入后可独立修改原映射及其嵌套的映射和切片。
+// 若本次参数包含循环引用，则忽略本次传入的参数。
+func (e *Error) WithParams(params map[string]any) *Error {
+	if e == nil {
+		panic("errs: nil error")
+	}
+	cp := *e
+	if merged := cloneParams(params); merged != nil {
+		for k, v := range e.params {
+			if _, exists := merged[k]; !exists {
+				merged[k] = v
+			}
+		}
+		cp.params = merged
+	}
 	return &cp
 }
 

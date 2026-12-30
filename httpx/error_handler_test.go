@@ -1,6 +1,7 @@
 package httpx_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -148,10 +150,107 @@ func decodeErrorBody(t *testing.T, resp *http.Response) (httpx.ErrorResponse, ma
 	return errResp, rawMap
 }
 
+func TestErrorResponseParams(t *testing.T) {
+	t.Parallel()
+
+	tpl := errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+	bizErr := tpl.WithParams(map[string]any{"max_mb": 100, "allowed": []string{"png", "jpg"}}).
+		Wrap(errors.New("private detail"))
+	want := map[string]any{
+		"code":    "upload.too_large",
+		"message": "file too large",
+		"params":  map[string]any{"max_mb": float64(100), "allowed": []any{"png", "jpg"}},
+	}
+	eh := httpx.NewErrorHandler()
+	for name, handler := range map[string]http.HandlerFunc{
+		"WriteError": func(w http.ResponseWriter, r *http.Request) {
+			eh.WriteError(w, r, fmt.Errorf("upload: %w", bizErr))
+		},
+		"Handle": httpx.Handle(func(http.ResponseWriter, *http.Request) error {
+			return bizErr
+		}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequest(http.MethodPost, "/upload", nil)
+			req.Header.Set(httpx.HeaderRequestID, "request-11")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			resp := rec.Result()
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(httpx.HeaderRequestID) != "request-11" {
+				t.Fatalf("status = %d, headers = %v", resp.StatusCode, resp.Header)
+			}
+			body, raw := decodeErrorBody(t, resp)
+			if !reflect.DeepEqual(raw, want) || !reflect.DeepEqual(body.Params, want["params"]) {
+				t.Fatalf("error response = %#v, want %#v", raw, want)
+			}
+		})
+	}
+}
+
+func TestWriteErrorPreservesZeroQuotaInResponseAndJSONLog(t *testing.T) {
+	t.Parallel()
+
+	type quota struct {
+		Left int `json:"left,omitempty"`
+	}
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
+	tpl := errs.New("ai.insufficient_credits", errs.PreconditionFailed, "insufficient credits")
+	rec := httptest.NewRecorder()
+	eh.WriteError(rec, httptest.NewRequest(http.MethodPost, "/generate", nil), tpl.WithParams(map[string]any{"quota": quota{}}))
+
+	var body httpx.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Err httpx.ErrorResponse `json:"err"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"quota": map[string]any{"left": float64(0)}}
+	if !reflect.DeepEqual(body.Params, want) || !reflect.DeepEqual(record.Err.Params, want) {
+		t.Fatalf("response params = %#v, log params = %#v, want %#v", body.Params, record.Err.Params, want)
+	}
+}
+
+func TestWriteErrorPreservesResponseWithoutUsableParams(t *testing.T) {
+	t.Parallel()
+
+	tpl := errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+	eh := httpx.NewErrorHandler()
+	for name, params := range map[string]map[string]any{
+		"nil":           nil,
+		"empty":         {},
+		"not encodable": {"max_mb": make(chan int)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			eh.WriteError(rec, httptest.NewRequest(http.MethodPost, "/upload", nil), tpl.WithParams(params))
+			resp := rec.Result()
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest || resp.Header.Get(httpx.HeaderRequestID) == "" {
+				t.Fatalf("status = %d, headers = %v", resp.StatusCode, resp.Header)
+			}
+			_, raw := decodeErrorBody(t, resp)
+			if len(raw) != 2 || raw["code"] != "upload.too_large" || raw["message"] != "file too large" {
+				t.Fatalf("error response = %#v, want only code and message", raw)
+			}
+		})
+	}
+}
+
 func TestChiRouterInteropAndErrorProtocol(t *testing.T) {
 	t.Parallel()
 
-	errOrderNotFound := errs.New(100404, errs.NotFound, "order not found")
+	errOrderNotFound := errs.New("order.not_found", errs.NotFound, "order not found")
 	mem, logger := newMemoryLogHandler()
 	eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
 
@@ -215,8 +314,8 @@ func TestChiRouterInteropAndErrorProtocol(t *testing.T) {
 	if rid := resp.Header.Get(httpx.HeaderRequestID); rid != "req-chi-001" {
 		t.Fatalf("X-Request-ID = %q, want %q", rid, "req-chi-001")
 	}
-	if len(rawMap) != 2 || errResp.Code != 100404 || errResp.Message != "order not found" {
-		t.Fatalf("error body = %#v, want {code:100404, message:order not found}", rawMap)
+	if len(rawMap) != 2 || errResp.Code != "order.not_found" || errResp.Message != "order not found" {
+		t.Fatalf("error body = %#v, want {code:order.not_found, message:order not found}", rawMap)
 	}
 
 	entries := mem.Entries()
@@ -240,8 +339,8 @@ func TestChiRouterInteropAndErrorProtocol(t *testing.T) {
 	}
 	errResp, _ = decodeErrorBody(t, resp)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound || errResp.Code != 100404 {
-		t.Fatalf("GET /std got status=%d resp=%+v, want 404/100404", resp.StatusCode, errResp)
+	if resp.StatusCode != http.StatusNotFound || errResp.Code != "order.not_found" {
+		t.Fatalf("GET /std got status=%d resp=%+v, want 404/order.not_found", resp.StatusCode, errResp)
 	}
 }
 
@@ -266,8 +365,8 @@ func TestBusinessErrorKindsLoggingAndOverrides(t *testing.T) {
 		{name: "DeadlineExceeded", kind: errs.DeadlineExceeded, wantHTTP: 504, wantLevel: slog.LevelError},
 	}
 
-	for i, tc := range cases {
-		code := 200001 + i
+	for _, tc := range cases {
+		code := "test." + tc.kind.String()
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -291,7 +390,7 @@ func TestBusinessErrorKindsLoggingAndOverrides(t *testing.T) {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantHTTP)
 			}
 			if len(rawMap) != 2 || errResp.Code != code || errResp.Message != "msg-"+tc.name {
-				t.Fatalf("body = %#v, want code=%d message=%q", rawMap, code, "msg-"+tc.name)
+				t.Fatalf("body = %#v, want code=%q message=%q", rawMap, code, "msg-"+tc.name)
 			}
 			if strings.Contains(errResp.Message, "secret-internal-detail") {
 				t.Fatalf("message leaked cause: %q", errResp.Message)
@@ -339,7 +438,7 @@ func TestUnknownErrorAndCustomFallbackTemplate(t *testing.T) {
 		if resp.StatusCode != http.StatusInternalServerError {
 			t.Fatalf("status = %d, want 500", resp.StatusCode)
 		}
-		if len(rawMap) != 2 || errResp.Code != httpx.ErrInternal.Code() || errResp.Message != httpx.ErrInternal.Message() {
+		if len(rawMap) != 2 || errResp.Code != "common.internal_error" || errResp.Message != httpx.ErrInternal.Message() {
 			t.Fatalf("body = %#v, want default internal template", rawMap)
 		}
 		if strings.Contains(errResp.Message, "password") {
@@ -371,7 +470,7 @@ func TestUnknownErrorAndCustomFallbackTemplate(t *testing.T) {
 	t.Run("CustomFallbackTemplate", func(t *testing.T) {
 		t.Parallel()
 
-		customInternal := errs.New(900500, errs.Internal, "unexpected service error")
+		customInternal := errs.New("custom.internal_error", errs.Internal, "unexpected service error")
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(
 			httpx.WithLogger(logger),
@@ -393,8 +492,8 @@ func TestUnknownErrorAndCustomFallbackTemplate(t *testing.T) {
 		if resp.StatusCode != http.StatusInternalServerError {
 			t.Fatalf("status = %d, want 500", resp.StatusCode)
 		}
-		if errResp.Code != 900500 || errResp.Message != "unexpected service error" {
-			t.Fatalf("errResp = %+v, want {Code:900500 Message:unexpected service error}", errResp)
+		if errResp.Code != "custom.internal_error" || errResp.Message != "unexpected service error" {
+			t.Fatalf("errResp = %+v, want {Code:custom.internal_error Message:unexpected service error}", errResp)
 		}
 		entries := mem.Entries()
 		if len(entries) != 1 || entries[0].Level != slog.LevelError {
@@ -405,7 +504,7 @@ func TestUnknownErrorAndCustomFallbackTemplate(t *testing.T) {
 	t.Run("CustomFallbackTemplateHonorsKindAndStatusOverride", func(t *testing.T) {
 		t.Parallel()
 
-		customUnavailable := errs.New(900503, errs.Unavailable, "service temporarily unavailable")
+		customUnavailable := errs.New("custom.unavailable", errs.Unavailable, "service temporarily unavailable")
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(
 			httpx.WithLogger(logger),
@@ -427,8 +526,8 @@ func TestUnknownErrorAndCustomFallbackTemplate(t *testing.T) {
 		if resp.StatusCode != http.StatusServiceUnavailable {
 			t.Fatalf("status = %d, want 503", resp.StatusCode)
 		}
-		if errResp.Code != 900503 || errResp.Message != "service temporarily unavailable" {
-			t.Fatalf("errResp = %+v, want {Code:900503 Message:service temporarily unavailable}", errResp)
+		if errResp.Code != "custom.unavailable" || errResp.Message != "service temporarily unavailable" {
+			t.Fatalf("errResp = %+v, want {Code:custom.unavailable Message:service temporarily unavailable}", errResp)
 		}
 		entries := mem.Entries()
 		if len(entries) != 1 || entries[0].Level != slog.LevelError {
@@ -466,11 +565,11 @@ func TestRequestIDResolutionAndJSONIntegrationInHandle(t *testing.T) {
 		eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
 		r := chi.NewRouter()
 		r.Get("/from-req", eh.Handle(func(w http.ResponseWriter, r *http.Request) error {
-			return errs.New(100400, errs.InvalidArgument, "bad input")
+			return errs.New("request.invalid", errs.InvalidArgument, "bad input")
 		}))
 		r.Get("/from-resp", eh.Handle(func(w http.ResponseWriter, r *http.Request) error {
 			w.Header().Set(httpx.HeaderRequestID, "preset-resp-id")
-			return errs.New(100400, errs.InvalidArgument, "bad input")
+			return errs.New("request.invalid", errs.InvalidArgument, "bad input")
 		}))
 
 		srv := httptest.NewServer(r)
@@ -534,7 +633,7 @@ func TestRequestIDResolutionAndJSONIntegrationInHandle(t *testing.T) {
 		}
 		errResp, _ := decodeErrorBody(t, resp)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusBadRequest || errResp.Code != httpx.ErrInvalidBody.Code() {
+		if resp.StatusCode != http.StatusBadRequest || errResp.Code != "common.invalid_request_body" {
 			t.Fatalf("POST /decode got status=%d resp=%+v, want 400", resp.StatusCode, errResp)
 		}
 
@@ -644,7 +743,7 @@ func TestContextErrorsBoundaries(t *testing.T) {
 			t.Fatalf("/direct-cancel status = %d, want 500", resp.StatusCode)
 		}
 		if len(rawMap) != 2 || errResp.Code != httpx.ErrInternal.Code() || errResp.Message != httpx.ErrInternal.Message() {
-			t.Fatalf("/direct-cancel body = %#v, want fallback template {code:%d, message:%q}", rawMap, httpx.ErrInternal.Code(), httpx.ErrInternal.Message())
+			t.Fatalf("/direct-cancel body = %#v, want fallback template {code:%q, message:%q}", rawMap, httpx.ErrInternal.Code(), httpx.ErrInternal.Message())
 		}
 		if strings.Contains(errResp.Message, "downstream") {
 			t.Fatalf("/direct-cancel leaked internal detail: %q", errResp.Message)
@@ -668,7 +767,7 @@ func TestContextErrorsBoundaries(t *testing.T) {
 
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
-		errDownstream := errs.New(300503, errs.Unavailable, "downstream unavailable")
+		errDownstream := errs.New("downstream.unavailable", errs.Unavailable, "downstream unavailable")
 
 		srv := httptest.NewServer(eh.Handle(func(w http.ResponseWriter, r *http.Request) error {
 			return errDownstream.Wrap(context.Canceled)
@@ -682,8 +781,8 @@ func TestContextErrorsBoundaries(t *testing.T) {
 		errResp, _ := decodeErrorBody(t, resp)
 		resp.Body.Close()
 
-		if resp.StatusCode != http.StatusServiceUnavailable || errResp.Code != 300503 {
-			t.Fatalf("got status=%d resp=%+v, want 503/300503", resp.StatusCode, errResp)
+		if resp.StatusCode != http.StatusServiceUnavailable || errResp.Code != "downstream.unavailable" {
+			t.Fatalf("got status=%d resp=%+v, want 503/downstream.unavailable", resp.StatusCode, errResp)
 		}
 		entries := mem.Entries()
 		if len(entries) != 1 || entries[0].Level != slog.LevelError {
@@ -712,7 +811,7 @@ func TestContextErrorsBoundaries(t *testing.T) {
 		if resp.StatusCode != http.StatusGatewayTimeout {
 			t.Fatalf("status = %d, want 504", resp.StatusCode)
 		}
-		if errResp.Code != httpx.ErrDeadlineExceeded.Code() || errResp.Message != httpx.ErrDeadlineExceeded.Message() {
+		if errResp.Code != "common.deadline_exceeded" || errResp.Message != httpx.ErrDeadlineExceeded.Message() {
 			t.Fatalf("errResp = %+v, want ErrDeadlineExceeded", errResp)
 		}
 		entries := mem.Entries()
@@ -749,7 +848,7 @@ func TestContextErrorsBoundaries(t *testing.T) {
 
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
-		errUnavailable := errs.New(300504, errs.Unavailable, "upstream busy")
+		errUnavailable := errs.New("upstream.busy", errs.Unavailable, "upstream busy")
 
 		srv := httptest.NewServer(eh.Handle(func(w http.ResponseWriter, r *http.Request) error {
 			return errUnavailable.Wrap(context.DeadlineExceeded)
@@ -763,8 +862,8 @@ func TestContextErrorsBoundaries(t *testing.T) {
 		errResp, _ := decodeErrorBody(t, resp)
 		resp.Body.Close()
 
-		if resp.StatusCode != http.StatusServiceUnavailable || errResp.Code != 300504 {
-			t.Fatalf("got status=%d resp=%+v, want 503/300504", resp.StatusCode, errResp)
+		if resp.StatusCode != http.StatusServiceUnavailable || errResp.Code != "upstream.busy" {
+			t.Fatalf("got status=%d resp=%+v, want 503/upstream.busy", resp.StatusCode, errResp)
 		}
 		if entries := mem.Entries(); len(entries) != 1 || entries[0].Level != slog.LevelError {
 			t.Fatalf("entries = %+v, want 1 Error log", entries)
@@ -780,7 +879,7 @@ func TestHeaderAlreadyWrittenAndAbortHandlerBoundaries(t *testing.T) {
 
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
-		errBiz := errs.New(400404, errs.NotFound, "late error")
+		errBiz := errs.New("resource.not_found", errs.NotFound, "late error")
 
 		r := chi.NewRouter()
 		r.Use(func(next http.Handler) http.Handler {
@@ -923,7 +1022,7 @@ func TestPackageLevelHelpersAndConcurrency(t *testing.T) {
 
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
-		errLate := errs.New(500500, errs.Internal, "late failure")
+		errLate := errs.New("resource.late_failure", errs.Internal, "late failure")
 
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			rw := httpx.WrapResponseWriter(w)
@@ -954,7 +1053,7 @@ func TestPackageLevelHelpersAndConcurrency(t *testing.T) {
 	t.Run("PackageLevelHandleWorksWithChiAndConcurrentRequests", func(t *testing.T) {
 		t.Parallel()
 
-		errConflict := errs.New(500409, errs.Conflict, "duplicate resource")
+		errConflict := errs.New("resource.duplicate", errs.Conflict, "duplicate resource")
 		r := chi.NewRouter()
 		r.Get("/pkg-ok", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 			return httpx.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})

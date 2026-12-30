@@ -45,17 +45,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+          cache-dependency-path: "**/go.mod"
 
       - name: Scan root module
-        run: govulncheck ./...
+        run: go tool -modfile=tools/go.mod govulncheck ./...
 
       - name: Scan examples/httpservice
-        working-directory: examples/httpservice
-        run: govulncheck ./...
+        run: go tool -modfile=tools/go.mod govulncheck -C examples/httpservice ./...
 
       - name: Scan migrate/mysqltest
-        working-directory: migrate/mysqltest
-        run: govulncheck ./...
+        run: go tool -modfile=tools/go.mod govulncheck -C migrate/mysqltest ./...

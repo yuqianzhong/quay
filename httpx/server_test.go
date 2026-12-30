@@ -551,7 +551,7 @@ func TestServerRunAndGracefulShutdown(t *testing.T) {
 	t.Run("EnforcesMaxHeaderBytesAndServerOptionsWiring", func(t *testing.T) {
 		t.Parallel()
 
-		customInternal := errs.New(880500, errs.Internal, "service panic fallback")
+		customInternal := errs.New("custom.panic", errs.Internal, "service panic fallback")
 		mem, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(
 			httpx.WithLogger(logger),
@@ -611,7 +611,7 @@ func TestServerRunAndGracefulShutdown(t *testing.T) {
 		if resp.StatusCode != http.StatusInternalServerError {
 			t.Fatalf("status = %d, want 500", resp.StatusCode)
 		}
-		if errResp.Code != 880500 || errResp.Message != "service panic fallback" {
+		if errResp.Code != "custom.panic" || errResp.Message != "service panic fallback" {
 			t.Fatalf("errResp = %+v, want custom fallback", errResp)
 		}
 		if got := resp.Header.Get(httpx.HeaderRequestID); got == "should-be-ignored" || !isLowerHex32(got) {

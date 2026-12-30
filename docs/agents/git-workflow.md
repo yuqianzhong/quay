@@ -42,24 +42,25 @@
 
 ## 本地 Pre-commit 钩子
 
-仓库内置零额外依赖的原生 Git 钩子 `.githooks/pre-commit`，在新克隆仓库中执行一次即可启用：
+仓库内置原生 Git 钩子 `.githooks/pre-commit`，在新克隆仓库中执行以下命令一次即可启用。
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-当暂存区包含 `.go`、`go.mod`/`go.sum` 或 `.golangci.yml` 变更时，提交前将严格依次执行：
+当暂存区包含 Go 代码、模块文件或 lint 配置变更时，钩子按以下顺序执行检查。
 
-1. `golangci-lint` v2 配置校验（强制要求本机安装 v2，缺失或为 v1 时阻止提交；CI 锁定版本 `v2.15.0`）
+1. 通过 `go -C tools tool -n golangci-lint` 获取工具路径，校验 `.golangci.yml`。首次运行时 Go 会下载依赖并编译工具，后续复用构建缓存。
 2. 暂存与工作区 `.go` 文件的 `gofmt` + `gci` 格式与 import 分组检查（`golangci-lint fmt --stdin` 与 `golangci-lint fmt --diff ./...`）
-3. 全模块 `golangci-lint run ./...` 静态检查
+3. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的 `golangci-lint run ./...` 静态检查
 4. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的 `go vet ./...`
 5. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的全量竞态单元测试 `go test -race -count=1 ./...`
 
-如需安装与 CI 一致的 `golangci-lint` v2：
+[`tools/go.mod`](../../tools/go.mod) 通过 `tool` 指令管理 `golangci-lint` 和 `govulncheck`，由 Dependabot 每周检查更新。CI 和 Security 工作流都通过 `go tool` 使用锁定版本。在仓库根目录可直接运行以下命令检查根模块。
 
 ```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+go tool -modfile=tools/go.mod golangci-lint run ./...
+go tool -modfile=tools/go.mod govulncheck ./...
 ```
 
 ## 版本标签（Release Tags）

@@ -98,7 +98,7 @@ func isValidSQLIdent(ident string) bool {
 	if ident == "" {
 		return false
 	}
-	for i := 0; i < len(ident); i++ {
+	for i := range len(ident) {
 		ch := ident[i]
 		isLetter := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_'
 		isDigit := ch >= '0' && ch <= '9'

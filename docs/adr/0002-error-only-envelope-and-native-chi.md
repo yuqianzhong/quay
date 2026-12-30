@@ -1,6 +1,8 @@
 # httpx 仅对错误响应统一 JSON 结构并保留原生 chi 路由
 
-我们决定 `httpx` 不对成功响应强制套用 `{code, message, data}` 统一信封——业务接口直接返回所需 HTTP 状态码与 JSON 载荷，仅错误响应统一输出 `{"code", "message"}` 并通过 `X-Request-ID` 响应头提供排查标识；同时路由层直接暴露原生 `chi.Router` 与标准 `http.Handler`，仅通过可选的错误型 Handler 适配器与辅助函数衔接统一错误处理。这样既保留 REST / 标准 `net/http` 中间件生态的无摩擦互操作，又避免把调用方锁死在二次封装的私有路由 DSL 中。
+业务接口直接返回所需的成功状态码与 JSON 载荷。`httpx` 仅对错误响应统一输出 `code` 和 `message`，并通过 `X-Request-ID` 响应头提供排查标识。自 v1.2 起，`code` 为字符串业务错误码，响应可附带 `params` 对象供客户端插值。
+
+路由层直接暴露原生 `chi.Router` 与标准 `http.Handler`，通过可选的错误型 Handler 适配器与辅助函数衔接统一错误处理，保留与标准 `net/http` 中间件的互操作能力。
 
 ## Considered Options
 
@@ -10,4 +12,4 @@
 ## Consequences
 
 - 业务代码可自由混用普通 `http.Handler`、标准中间件与 `httpx` 提供的错误型 Handler 适配器。
-- 客户端需依据 HTTP 状态码判断成败，在失败时解析 `{"code", "message"}` 并记录 `X-Request-ID`。
+- 客户端依据 HTTP 状态码判断成败，失败时解析 `code`、`message` 和可选的 `params`，并记录 `X-Request-ID`。

@@ -47,30 +47,7 @@ if [[ "$needs_go_check" != "true" ]]; then
   exit 0
 fi
 
-golangci_bin=""
-if command -v golangci-lint >/dev/null 2>&1; then
-  golangci_bin="$(command -v golangci-lint)"
-else
-  gopath_bin="$(go env GOPATH)/bin/golangci-lint"
-  if [[ -x "$gopath_bin" ]]; then
-    golangci_bin="$gopath_bin"
-  fi
-fi
-
-if [[ -z "$golangci_bin" ]]; then
-  echo "[pre-commit] 未找到 golangci-lint（要求 v2，CI 锁定版本 v2.15.0）。" >&2
-  echo "[pre-commit] 请安装后重试：" >&2
-  echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0" >&2
-  exit 1
-fi
-
-lint_version="$("$golangci_bin" --version 2>&1 || true)"
-if [[ ! "$lint_version" =~ version[[:space:]]+v?2\. ]]; then
-  echo "[pre-commit] 检测到非 v2 版本的 golangci-lint：$lint_version" >&2
-  echo "[pre-commit] 本仓库要求 golangci-lint v2（CI 锁定版本 v2.15.0）：" >&2
-  echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0" >&2
-  exit 1
-fi
+golangci_bin="$(go -C tools tool -n golangci-lint)"
 
 echo "[pre-commit] 校验 .golangci.yml 配置..."
 "$golangci_bin" config verify
@@ -97,7 +74,7 @@ if [[ ${#staged_go_files[@]} -gt 0 ]]; then
   if [[ ${#unformatted[@]} -gt 0 ]]; then
     echo "[pre-commit] 以下暂存文件未按 gofmt + gci 格式化：" >&2
     printf '%s\n' "${unformatted[@]}" >&2
-    echo "[pre-commit] 请先执行 golangci-lint fmt ./... 后重新暂存。" >&2
+    echo "[pre-commit] 请先执行 go tool -modfile=tools/go.mod golangci-lint fmt ./... 后重新暂存。" >&2
     exit 1
   fi
 fi

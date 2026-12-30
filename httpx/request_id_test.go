@@ -161,7 +161,7 @@ func TestRequestIDMiddleware(t *testing.T) {
 		_, logger := newMemoryLogHandler()
 		eh := httpx.NewErrorHandler(httpx.WithLogger(logger))
 		srv := httptest.NewServer(eh.Handle(func(w http.ResponseWriter, r *http.Request) error {
-			return errs.New(100400, errs.InvalidArgument, "bad")
+			return errs.New("request.invalid", errs.InvalidArgument, "bad")
 		}))
 		defer srv.Close()
 
