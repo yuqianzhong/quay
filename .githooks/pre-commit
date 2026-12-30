@@ -36,7 +36,7 @@ for file in "${staged_files[@]}"; do
         staged_go_files+=("$file")
       fi
       ;;
-    go.mod|go.sum|*/go.mod|*/go.sum|.golangci.yml|.golangci.yaml|.golangci-lint-version)
+    go.mod|go.sum|*/go.mod|*/go.sum|.golangci.yml|.golangci.yaml)
       needs_go_check=true
       ;;
   esac
@@ -47,30 +47,7 @@ if [[ "$needs_go_check" != "true" ]]; then
   exit 0
 fi
 
-golangci_bin=""
-if command -v golangci-lint >/dev/null 2>&1; then
-  golangci_bin="$(command -v golangci-lint)"
-else
-  gopath_bin="$(go env GOPATH)/bin/golangci-lint"
-  if [[ -x "$gopath_bin" ]]; then
-    golangci_bin="$gopath_bin"
-  fi
-fi
-
-ci_lint_version="$(<.golangci-lint-version)"
-lint_version=""
-if [[ -n "$golangci_bin" ]]; then
-  lint_version="$("$golangci_bin" version --short 2>/dev/null || true)"
-  lint_version="v${lint_version#v}"
-fi
-if [[ "$lint_version" != v2.* ]]; then
-  echo "[pre-commit] 需要 golangci-lint v2，CI 使用 ${ci_lint_version}。" >&2
-  echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$ci_lint_version" >&2
-  exit 1
-fi
-if [[ "$lint_version" != "$ci_lint_version" ]]; then
-  echo "[pre-commit] 本地 golangci-lint 为 ${lint_version}，与 CI 的 ${ci_lint_version} 检查结果可能不同。" >&2
-fi
+golangci_bin="$(go -C tools tool -n golangci-lint)"
 
 echo "[pre-commit] 校验 .golangci.yml 配置..."
 "$golangci_bin" config verify
@@ -97,7 +74,7 @@ if [[ ${#staged_go_files[@]} -gt 0 ]]; then
   if [[ ${#unformatted[@]} -gt 0 ]]; then
     echo "[pre-commit] 以下暂存文件未按 gofmt + gci 格式化：" >&2
     printf '%s\n' "${unformatted[@]}" >&2
-    echo "[pre-commit] 请先执行 golangci-lint fmt ./... 后重新暂存。" >&2
+    echo "[pre-commit] 请先执行 go tool -modfile=tools/go.mod golangci-lint fmt ./... 后重新暂存。" >&2
     exit 1
   fi
 fi

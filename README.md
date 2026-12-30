@@ -278,21 +278,22 @@ results, err := migrator.Up(ctx)
 
 ### 本地开发检查
 
-克隆仓库后，建议启用内置的零依赖 Git `pre-commit` 钩子：
+克隆仓库后，建议启用内置的 Git `pre-commit` 钩子。
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-建议使用 [CI 锁定的 golangci-lint 版本](.golangci-lint-version)，[安装方法](docs/agents/git-workflow.md#本地-pre-commit-钩子)见开发文档。三个模块共用[同一份规则](.golangci.yml)，要求使用 `encoding/json/v2` 或 `encoding/json/jsontext` 处理 JSON、使用 `math/rand/v2` 生成伪随机数。
+本地钩子和 CI 共用 [`tools/go.mod`](tools/go.mod) 锁定的 `golangci-lint` 版本，无需全局安装。三个代码模块共用[同一份规则](.golangci.yml)，要求使用 `encoding/json/v2` 或 `encoding/json/jsontext` 处理 JSON、使用 `math/rand/v2` 生成伪随机数。
 
 ```bash
 # 格式化检查与静态检查
-golangci-lint config verify
-golangci-lint fmt --diff ./...
-golangci-lint run ./...
-(cd examples/httpservice && golangci-lint run ./...)
-(cd migrate/mysqltest && golangci-lint run ./...)
+golangci_bin="$(go -C tools tool -n golangci-lint)"
+"$golangci_bin" config verify
+"$golangci_bin" fmt --diff ./...
+"$golangci_bin" run ./...
+(cd examples/httpservice && "$golangci_bin" run ./...)
+(cd migrate/mysqltest && "$golangci_bin" run ./...)
 
 # 全量竞态测试与覆盖率统计
 go test -race -count=1 -cover ./...
@@ -305,8 +306,8 @@ go -C migrate/mysqltest test -race -count=1 ./...
 本仓库通过 GitHub 自动化能力保障代码质量与依赖健康：
 
 - **持续集成（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）**：在每次 PR 与合入 `main` 时运行 `golangci-lint` v2、`go vet`、全模块竞态测试，并生成覆盖率摘要上报至 Codecov。
-- **漏洞扫描（[`.github/workflows/security.yml`](.github/workflows/security.yml)）**：在依赖或代码变更及每周定时任务中运行官方 `govulncheck` 扫描全部 Go 模块。
-- **依赖自动升级（[`.github/dependabot.yml`](.github/dependabot.yml)）**：每周自动检查全部 Go 模块与 GitHub Actions 更新，并将次版本与补丁更新按分组提交 PR。
+- **[漏洞扫描](.github/workflows/security.yml)** 在依赖或代码变更后及每周定时运行 `govulncheck`，覆盖根模块、`examples/httpservice` 和 `migrate/mysqltest`。
+- **[依赖自动升级](.github/dependabot.yml)** 由 Dependabot 每周检查三个代码模块、独立工具模块 `tools` 和 GitHub Actions 的依赖更新，按组提交次版本与补丁更新 PR。
 - **发布说明自动分类（[`.github/release.yml`](.github/release.yml)）**：按标签自动归类 Release Notes。
 
 ## License
