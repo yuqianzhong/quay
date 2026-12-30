@@ -700,6 +700,14 @@ func TestSlogLogValuerStructuredDiagnostics(t *testing.T) {
 		}
 	})
 
+	t.Run("unencodable params are omitted", func(t *testing.T) {
+		tpl := errs.New("upload.too_large", errs.InvalidArgument, "file too large")
+		got := decodeLog(t, tpl.WithParams(map[string]any{"max_mb": make(chan int)}))
+		if params, exists := got["params"]; exists {
+			t.Fatalf("expected err.params to be omitted, got %#v", params)
+		}
+	})
+
 	t.Run("full business error with cause and stack", func(t *testing.T) {
 		tpl := errs.New("common.internal_error", errs.Internal, "internal service error")
 		cause := errors.New("pq: password authentication failed for user admin")
