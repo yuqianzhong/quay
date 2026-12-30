@@ -294,7 +294,7 @@ func nextConsoleToken(s string) (tok, rest string, ok bool) {
 	}
 	inQuote := false
 	escaped := false
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		c := s[i]
 		if escaped {
 			escaped = false
@@ -318,7 +318,7 @@ func nextConsoleToken(s string) (tok, rest string, ok bool) {
 func splitAttrToken(tok string) (key, val string, ok bool) {
 	inQuote := false
 	escaped := false
-	for i := 0; i < len(tok); i++ {
+	for i := range len(tok) {
 		c := tok[i]
 		if escaped {
 			escaped = false

@@ -7,25 +7,38 @@ run:
 linters:
   default: standard
   enable:
+    - asasalint
+    - bidichk
     - bodyclose
+    - canonicalheader
+    - containedctx
     - depguard
     - durationcheck
+    - errchkjson
     - errname
     - errorlint
+    - exhaustive
+    - exptostd
     - fatcontext
+    - gocheckcompilerdirectives
     - gocritic
     - gosec
+    - intrange
+    - makezero
     - misspell
     - modernize
     - nilerr
+    - nilnesserr
     - noctx
     - nolintlint
+    - nosprintfhostport
     - perfsprint
     - predeclared
     - revive
     - rowserrcheck
     - sloglint
     - sqlclosecheck
+    - tparallel
     - unconvert
     - unparam
     - usetesting
@@ -42,6 +55,9 @@ linters:
       errorf: true
       asserts: true
       comparison: true
+    exhaustive:
+      only-types:
+        - '^github\.com/yuqianzhong/quay/'
     govet:
       enable-all: true
       disable:

@@ -171,6 +171,8 @@ func TestErrorResponseParams(t *testing.T) {
 		}),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			req := httptest.NewRequest(http.MethodPost, "/upload", nil)
 			req.Header.Set(httpx.HeaderRequestID, "request-11")
 			rec := httptest.NewRecorder()
@@ -228,6 +230,8 @@ func TestWriteErrorPreservesResponseWithoutUsableParams(t *testing.T) {
 		"not encodable": {"max_mb": make(chan int)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			rec := httptest.NewRecorder()
 			eh.WriteError(rec, httptest.NewRequest(http.MethodPost, "/upload", nil), tpl.WithParams(params))
 			resp := rec.Result()

@@ -86,7 +86,10 @@ func TestAccessLogMiddleware(t *testing.T) {
 			t.Fatalf("client_ip is empty: %+v", e.Attrs)
 		}
 
-		serialized, _ := json.Marshal(e.Attrs)
+		serialized, err := json.Marshal(e.Attrs)
+		if err != nil {
+			t.Fatalf("marshal access log attributes: %v", err)
+		}
 		dump := strings.ToLower(string(serialized))
 		for _, forbidden := range []string{
 			"secret-query-token",

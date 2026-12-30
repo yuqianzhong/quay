@@ -35,19 +35,19 @@ jobs:
           cache: true
 
       - name: Lint (root)
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
-          version: v2.15.0
+          version-file: .golangci-lint-version
 
       - name: Lint (examples/httpservice)
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           install-mode: none
           working-directory: examples/httpservice
           skip-cache: true
 
       - name: Lint (migrate/mysqltest)
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           install-mode: none
           working-directory: migrate/mysqltest

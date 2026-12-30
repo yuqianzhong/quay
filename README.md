@@ -284,12 +284,15 @@ results, err := migrator.Up(ctx)
 git config core.hooksPath .githooks
 ```
 
-常用本地检查命令：
+建议使用 [CI 锁定的 golangci-lint 版本](.golangci-lint-version)，[安装方法](docs/agents/git-workflow.md#本地-pre-commit-钩子)见开发文档。三个模块共用[同一份规则](.golangci.yml)，要求使用 `encoding/json/v2` 或 `encoding/json/jsontext` 处理 JSON、使用 `math/rand/v2` 生成伪随机数。
 
 ```bash
-# 格式化检查与静态检查（与 CI 保持一致，要求 golangci-lint v2）
+# 格式化检查与静态检查
+golangci-lint config verify
 golangci-lint fmt --diff ./...
 golangci-lint run ./...
+(cd examples/httpservice && golangci-lint run ./...)
+(cd migrate/mysqltest && golangci-lint run ./...)
 
 # 全量竞态测试与覆盖率统计
 go test -race -count=1 -cover ./...

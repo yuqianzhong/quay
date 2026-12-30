@@ -48,18 +48,18 @@
 git config core.hooksPath .githooks
 ```
 
-当暂存区包含 `.go`、`go.mod`/`go.sum` 或 `.golangci.yml` 变更时，提交前将严格依次执行：
+当暂存区包含 Go 代码、模块文件、lint 配置或 [lint 版本](../../.golangci-lint-version)变更时，钩子按以下顺序执行检查。
 
-1. `golangci-lint` v2 配置校验（强制要求本机安装 v2，缺失或为 v1 时阻止提交；CI 锁定版本 `v2.15.0`）
+1. `golangci-lint` v2 配置校验。未安装 v2 时阻止提交，本地 v2 版本与 CI 不一致时提示差异。
 2. 暂存与工作区 `.go` 文件的 `gofmt` + `gci` 格式与 import 分组检查（`golangci-lint fmt --stdin` 与 `golangci-lint fmt --diff ./...`）
 3. 全模块 `golangci-lint run ./...` 静态检查
 4. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的 `go vet ./...`
 5. 根模块、`examples/httpservice` 与 `migrate/mysqltest` 的全量竞态单元测试 `go test -race -count=1 ./...`
 
-如需安装与 CI 一致的 `golangci-lint` v2：
+在仓库根目录运行以下命令可安装与 CI 一致的 `golangci-lint` v2。
 
 ```bash
-go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@"$(cat .golangci-lint-version)"
 ```
 
 ## 版本标签（Release Tags）

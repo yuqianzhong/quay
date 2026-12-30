@@ -373,7 +373,10 @@ func TestHTTPServiceUnknownErrorAndPanicReturnSafePublicMessage(t *testing.T) {
 	records := readLogRecords(t, ts.logFile)
 	var loggedUnknown, loggedPanic bool
 	for _, rec := range records {
-		rawLine, _ := json.Marshal(rec)
+		rawLine, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatalf("marshal log record: %v", err)
+		}
 		lineStr := string(rawLine)
 		if rec["request_id"] == "req-unknown-err-1" && rec["level"] == "ERROR" && strings.Contains(lineStr, unknownSecret) {
 			loggedUnknown = true
